@@ -83,6 +83,7 @@ async function main() {
       ) => {
         const frame = await tx.frame.create({
           data: {
+            organizationId: org.id,
             panelId,
             sortOrder: frameSeq++,
             durationSeconds: opts.durationSeconds,
@@ -91,9 +92,9 @@ async function main() {
           },
         });
         const content = await tx.content.create({
-          data: { frameId: frame.id, name: opts.name },
+          data: { organizationId: org.id, frameId: frame.id, name: opts.name },
         });
-        const cid = { contentId: content.id };
+        const cid = { organizationId: org.id, contentId: content.id };
         if (opts.picture)
           await tx.picture.create({ data: { ...cid, mediaRef: opts.picture.mediaRef, mode: opts.picture.mode ?? "fit" } });
         if (opts.video) await tx.video.create({ data: { ...cid, mediaRef: opts.video.mediaRef } });
@@ -106,20 +107,20 @@ async function main() {
           await tx.clock.create({ data: { ...cid, label: opts.clock.label ?? null, timeZone: opts.clock.timeZone ?? null } });
         if (opts.memo) await tx.memo.create({ data: { ...cid, body: opts.memo.body } });
         for (const locationId of opts.locationIds ?? []) {
-          await tx.frameLocation.create({ data: { frameId: frame.id, locationId } });
+          await tx.frameLocation.create({ data: { organizationId: org.id, frameId: frame.id, locationId } });
         }
         return frame;
       };
 
       // ---- Canvas 1: Retail Storefront (landscape, main + ticker) ------
       const storefront = await tx.canvas.create({
-        data: { name: "Retail Storefront", width: 1920, height: 1080, backgroundColor: "#0B1220" },
+        data: { organizationId: org.id, name: "Retail Storefront", width: 1920, height: 1080, backgroundColor: "#0B1220" },
       });
       const sfMain = await tx.panel.create({
-        data: { canvasId: storefront.id, name: "Main", x: 0, y: 0, width: 1920, height: 980, zIndex: 0 },
+        data: { organizationId: org.id, canvasId: storefront.id, name: "Main", x: 0, y: 0, width: 1920, height: 980, zIndex: 0 },
       });
       const sfTicker = await tx.panel.create({
-        data: { canvasId: storefront.id, name: "Ticker", x: 0, y: 980, width: 1920, height: 100, zIndex: 1, noScroll: false },
+        data: { organizationId: org.id, canvasId: storefront.id, name: "Ticker", x: 0, y: 980, width: 1920, height: 100, zIndex: 1, noScroll: false },
       });
       frameSeq = 0;
       await addFrame(sfMain.id, { type: "PICTURE", name: "Fall promo", durationSeconds: 8, picture: { mediaRef: MEDIA.fallPromo } });
@@ -143,10 +144,10 @@ async function main() {
 
       // ---- Canvas 2: Cafe Menu Board (landscape, static) --------------
       const menu = await tx.canvas.create({
-        data: { name: "Cafe Menu Board", width: 1920, height: 1080, backgroundColor: "#1B2A45" },
+        data: { organizationId: org.id, name: "Cafe Menu Board", width: 1920, height: 1080, backgroundColor: "#1B2A45" },
       });
       const menuPanel = await tx.panel.create({
-        data: { canvasId: menu.id, name: "Board", x: 0, y: 0, width: 1920, height: 1080, zIndex: 0, noScroll: true },
+        data: { organizationId: org.id, canvasId: menu.id, name: "Board", x: 0, y: 0, width: 1920, height: 1080, zIndex: 0, noScroll: true },
       });
       frameSeq = 0;
       await addFrame(menuPanel.id, {
@@ -159,10 +160,10 @@ async function main() {
 
       // ---- Canvas 3: Kiosk Portrait (wayfinding) ---------------------
       const kiosk = await tx.canvas.create({
-        data: { name: "Kiosk Portrait", width: 1080, height: 1920, backgroundColor: "#000000" },
+        data: { organizationId: org.id, name: "Kiosk Portrait", width: 1080, height: 1920, backgroundColor: "#000000" },
       });
       const kioskPanel = await tx.panel.create({
-        data: { canvasId: kiosk.id, name: "Full", x: 0, y: 0, width: 1080, height: 1920, zIndex: 0 },
+        data: { organizationId: org.id, canvasId: kiosk.id, name: "Full", x: 0, y: 0, width: 1080, height: 1920, zIndex: 0 },
       });
       frameSeq = 0;
       await addFrame(kioskPanel.id, { type: "PICTURE", name: "Wayfinding A", durationSeconds: 12, picture: { mediaRef: MEDIA.wayfindingA } });
@@ -172,13 +173,13 @@ async function main() {
 
       // ---- Canvas 4: Breakroom Info --------------------------------
       const breakroom = await tx.canvas.create({
-        data: { name: "Breakroom Info", width: 1920, height: 1080, backgroundColor: "#16223A" },
+        data: { organizationId: org.id, name: "Breakroom Info", width: 1920, height: 1080, backgroundColor: "#16223A" },
       });
       const brMain = await tx.panel.create({
-        data: { canvasId: breakroom.id, name: "Main", x: 0, y: 0, width: 1440, height: 1080, zIndex: 0 },
+        data: { organizationId: org.id, canvasId: breakroom.id, name: "Main", x: 0, y: 0, width: 1440, height: 1080, zIndex: 0 },
       });
       const brSide = await tx.panel.create({
-        data: { canvasId: breakroom.id, name: "Side", x: 1440, y: 0, width: 480, height: 1080, zIndex: 1 },
+        data: { organizationId: org.id, canvasId: breakroom.id, name: "Side", x: 1440, y: 0, width: 480, height: 1080, zIndex: 1 },
       });
       frameSeq = 0;
       await addFrame(brMain.id, { type: "NEWS", name: "Company news", durationSeconds: 30, news: { feedUrl: "https://example.com/costa/feed.xml" } });
@@ -192,7 +193,7 @@ async function main() {
       const assign = async (canvasId: string, names: string[]) => {
         for (const n of names) {
           const s = screen(n);
-          if (s) await tx.screen.update({ where: { id: s.id }, data: { canvasId } });
+          if (s) await tx.screen.update({ where: { id: s.id }, data: { canvasId, playlistId: null } });
         }
       };
       await assign(storefront.id, ["Window Display North", "Window Display South", "Storefront LED Wall", "Popup Entrance", "Popup Back Wall"]);

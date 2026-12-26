@@ -31,7 +31,8 @@ Directory layout:
 | --- | --- |
 | `src/app/(auth)` | sign-up, sign-in, sign-out, forgot / reset password, invitation accept |
 | `src/app/(app)` | dashboard, locations, screens, users, settings, billing, and five ComingSoon sections |
-| `src/app/api/player` | `pair`, `sync`, `heartbeat` for the player device protocol |
+| `src/app/api/player` | `pair`, `sync`, `heartbeat`, `events` for the player device protocol |
+| `player` | the program that runs on the Raspberry Pi and the page it shows (see Player) |
 | `src/app/api/health` | liveness probe |
 | `src/lib/db` | `root.ts` (unscoped client), `tenant.ts` (the tenant facade) |
 | `src/lib/auth` | Auth.js config, session helpers, password hashing, request context |
@@ -742,7 +743,7 @@ A paired player POSTs a batch of airings with its bearer device token. The route
   `events` array longer than 500 is a 413.
 - rejects the whole batch with a 400, writing nothing, if any event names a `screenId` other
   than the reporting screen.
-- drops events whose `airedAt` falls outside the ingest window `[now - 7d, now + 1h]`
+- drops events whose `airedAt` falls outside the ingest window `[now - 30d, now + 1h]`
   (`withinIngestWindow`, both bounds inclusive, for clock skew and batch delay) and counts
   them as `dropped`. They are never stored.
 - resolves every `mediaAssetId` / `playlistId` / `campaignId` / `scheduleRuleId` against the
@@ -861,6 +862,41 @@ edit, so it never bumps a canvas revision.
 Four policy rows in `src/lib/rbac/policy.ts`: `canvas.view` (all roles) and `canvas.create` /
 `canvas.update` / `canvas.delete` (`CONTENT_MANAGER` and up). The sidebar's Canvas link
 (`src/lib/nav.ts`) is gated on `canvas.view`.
+
+## Player
+
+The player (increment 2) is what runs on a screen: one build for the Raspberry Pi 4 and the
+Raspberry Pi 5. Design: [`specs/2026-12-26-player-runtime-design.md`](specs/2026-12-26-player-runtime-design.md).
+Installing and operating it: [`../player/README.md`](../player/README.md).
+
+| Path | Contents |
+| --- | --- |
+| `player/agent` | the Node program: pairing, check-ins, media cache, play record queue, local web server |
+| `player/page` | the React page the browser shows: pairing form, playlist player, canvas |
+| `player/shared` | the types the two share |
+| `player/install.sh` | installs or updates the player on a Pi |
+
+**The split.** Only the program talks to the server. It holds the device token and never
+hands it to the page. It listens on `127.0.0.1:8123`, answers only to its own host names,
+takes a `POST` only with the `x-lynesign-player` header and gives no CORS permission. The
+page asks it for the state every 2 seconds and reports what it has shown. Canvases are drawn
+by `src/components/player/canvas-player.tsx`, the renderer of the dashboard preview.
+
+**On the card** (`/var/lib/lynesign-player`): the server address, the pairing, the last sync
+answer, the media files by asset id, and the unsent play records. Each is written so that a
+power cut leaves the old value or the new one. New content is downloaded whole before the
+screen switches to it, and only a "token not recognized" answer from the server erases it.
+
+**Build.** `npm run player:build` writes `player/dist`: `agent.mjs` (bundled by esbuild, no
+packages to install on the Pi), `page/` (built by Vite) and `install.sh`. It needs Node
+18.15 or later on the Pi.
+
+**On the Pi.** A systemd service runs the program and always restarts it. The desktop logs in
+by itself, and labwc's `autostart` runs a loop that waits for the program to answer, opens
+Chromium full screen, and opens it again if it exits.
+
+**End to end.** `src/test/e2e/player.spec.ts` runs the built program against the app through a
+proxy that it cuts, with the page in a real browser.
 
 ## Environment variables
 
@@ -987,7 +1023,7 @@ the eleven typed content tables, the `Location` hierarchy, and pairing as a firs
 screen concept.
 
 **Changed.** The framework (ASP.NET plus the Display Monkey player, now Next.js plus a
-future player runtime). Both user interfaces are rebuilt. Authentication moves to Auth.js
+Raspberry Pi player). Both user interfaces are rebuilt. Authentication moves to Auth.js
 database sessions. The schema is now multi-tenant: every tenant table gains
 `organizationId` and a row-level-security policy.
 
@@ -1119,7 +1155,7 @@ Synthesized from the ledger's deferred-minor lines.
   non-null `mediaAssetId` whose `MediaAsset` row is gone (only reachable via a
   read-committed race inside the transaction). Decide on `"Unattributed"` or the raw id.
 - **Device clock trust and UTC bucketing.** `airedAt` is the device clock, bounded only
-  by the `[now-7d, now+1h]` ingest window; `byDay` buckets at UTC, so a screen far from
+  by the `[now-30d, now+1h]` ingest window; `byDay` buckets at UTC, so a screen far from
   UTC can have an airing land on the "wrong" calendar day. Per-screen-timezone bucketing
   (the screen's location already carries `timeZone`) is a later refinement.
 
@@ -1127,8 +1163,8 @@ Synthesized from the ledger's deferred-minor lines.
 
 The Foundation build was increment 1 of the plan. Increment 3 (Media library), increment 4
 (Playlist authoring), increment 5 Plan 1 (Visual canvas editor), increment 6 (Campaigns),
-increment 7 (Schedule) and increment 8 (Analytics) have shipped since. Increment 2 (Player
-runtime) was planned but not built; it leads the open list below.
+increment 7 (Schedule) and increment 8 (Analytics) have shipped since, and then increment 2
+(Player runtime).
 
 - **Media library.** Upload, object storage, and the `Picture` / `Video` asset pipeline.
 - **Playlist authoring.** `Playlist` / `PlaylistItem`, the list and editor pages,
@@ -1158,9 +1194,10 @@ runtime) was planned but not built; it leads the open list below.
 
 The open increments, in order:
 
-1. **Player runtime (increment 2).** The actual device-facing player that consumes `sync`,
-   posts `heartbeat` and `events`, and renders a canvas. Nothing in this repo drives those
-   routes today except the test suites and the `simulate-*` scripts.
+1. **Player runtime, proof on hardware.** The player is built and tested end to end on a
+   development computer. It is done only after a manual run on a real Pi and TV: pair, play a
+   playlist and a canvas, pull the network cable, pull the power, reconnect, and confirm that
+   the Screens page and Analytics catch up.
 2. **Canvas editor Plan 2 (increment 5).** The `WEATHER` and `NEWS` live-data frame types:
    their `Weather` and `News` models, provider wiring, an authoring form per frame, and
    manifest assembly for the live payloads. Plan 1 shipped the layout surface and the five

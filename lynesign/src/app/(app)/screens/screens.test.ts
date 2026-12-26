@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
@@ -210,5 +211,52 @@ describe("setScreenContentSource", () => {
     const res = await setScreenContentSource({ screenId: screen.id, source: "canvas" });
 
     expect("error" in res).toBe(true);
+  });
+});
+
+describe("ScreensPage now playing", () => {
+  it("names reported content from this organization only", async () => {
+    const other = await orgOnPlan("np-other", "GROWTH");
+    const foreign = await prisma.playlist.create({
+      data: { organizationId: other.id, name: "Theirs" },
+    });
+    const org = await orgOnPlan("np-mine", "GROWTH");
+    const loc = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const playlist = await prisma.playlist.create({
+      data: { organizationId: org.id, name: "Loop", archivedAt: new Date() },
+    });
+    const rule = await prisma.scheduleRule.create({
+      data: {
+        organizationId: org.id,
+        playlistId: playlist.id,
+        daysOfWeek: [1],
+        startMinute: 0,
+        endMinute: 60,
+      },
+    });
+    const reports = {
+      A: { source: "playlist", playlistId: playlist.id },
+      B: { source: "playlist", playlistId: foreign.id },
+      C: { source: "schedule", scheduleRuleId: rule.id, playlistId: playlist.id },
+      D: undefined,
+    };
+    for (const [name, nowPlaying] of Object.entries(reports)) {
+      await prisma.screen.create({
+        data: { organizationId: org.id, locationId: loc.id, name, nowPlaying },
+      });
+    }
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+
+    const { default: ScreensPage } = await import("@/app/(app)/screens/page");
+    const page = (await ScreensPage()) as ReactElement<{ children: ReactElement[] }>;
+    const table = page.props.children[1] as ReactElement<{ rows: Array<{ nowPlaying: string | null }> }>;
+
+    expect(table.props.rows.map((r) => r.nowPlaying)).toEqual([
+      "Playlist: Loop",
+      "Deleted content",
+      "Schedule: Loop",
+      null,
+    ]);
   });
 });

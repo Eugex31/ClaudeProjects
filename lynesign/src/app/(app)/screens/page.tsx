@@ -3,6 +3,8 @@ import { formatDistanceToNow } from "date-fns";
 
 import { requireOrg } from "@/lib/auth/context";
 import { can } from "@/lib/rbac/can";
+import { nowPlayingLabel } from "@/lib/player/now-playing";
+import { nowPlayingSchema, type NowPlaying } from "@/lib/validation/heartbeat";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { ScreenForm } from "@/components/app/screen-form";
@@ -48,10 +50,56 @@ export default async function ScreensPage() {
     }),
   ]);
 
+  // The device reports ids only. Their names are read here through the tenant
+  // facade, so an id from another organization resolves to nothing.
+  const reported = screens.map(
+    (screen) => nowPlayingSchema.safeParse(screen.nowPlaying).data ?? null,
+  );
+  const reportedIds = (key: Exclude<keyof NowPlaying, "source">): string[] => [
+    ...new Set(reported.flatMap((np) => np?.[key] ?? [])),
+  ];
+  const [campaigns, rules, reportedCanvases, reportedPlaylists] = await Promise.all([
+    ctx.db.campaign.findMany({
+      where: { id: { in: reportedIds("campaignId") } },
+      select: { id: true, name: true },
+    }),
+    ctx.db.scheduleRule.findMany({
+      where: { id: { in: reportedIds("scheduleRuleId") } },
+      select: {
+        id: true,
+        name: true,
+        playlist: { select: { name: true } },
+        campaign: { select: { name: true } },
+      },
+    }),
+    ctx.db.canvas.findMany({
+      where: { id: { in: reportedIds("canvasId") } },
+      select: { id: true, name: true },
+    }),
+    ctx.db.playlist.findMany({
+      where: { id: { in: reportedIds("playlistId") } },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const byId = (items: Array<{ id: string; name: string }>) =>
+    new Map(items.map((item) => [item.id, item.name]));
+  const names = {
+    campaigns: byId(campaigns),
+    // A rule's name is optional; fall back to what it plays, as the week grid does.
+    rules: byId(
+      rules.map((rule) => ({
+        id: rule.id,
+        name: rule.name ?? rule.playlist?.name ?? rule.campaign?.name ?? "Untitled",
+      })),
+    ),
+    canvases: byId(reportedCanvases),
+    playlists: byId(reportedPlaylists),
+  };
+
   const canAssignPlaylist = can(ctx.actor, "playlist.assign");
   const canUpdateScreen = can(ctx.actor, "screen.update");
 
-  const rows: ScreenRow[] = screens.map((screen) => ({
+  const rows: ScreenRow[] = screens.map((screen, i) => ({
     id: screen.id,
     name: screen.name,
     locationName: screen.location?.name ?? "Unassigned",
@@ -61,6 +109,8 @@ export default async function ScreensPage() {
     canvasId: screen.canvasId,
     playlistName: screen.playlist?.name ?? null,
     canvasName: screen.canvas?.name ?? null,
+    nowPlaying: nowPlayingLabel(reported[i], names),
+    lowSpace: screen.lowSpace,
   }));
 
   return (

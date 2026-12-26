@@ -32,14 +32,15 @@ describe("playbackBatchSchema", () => {
 
 describe("withinIngestWindow", () => {
   const now = new Date("2026-09-08T12:00:00.000Z");
+  const daysBefore = (from: Date, days: number) => new Date(from.getTime() - days * 24 * 60 * 60 * 1000);
   it("accepts an event from an hour ago", () => {
     expect(withinIngestWindow(new Date("2026-09-08T11:00:00.000Z"), now)).toBe(true);
   });
-  it("accepts the 7-day-old boundary", () => {
-    expect(withinIngestWindow(new Date("2026-09-01T12:00:00.000Z"), now)).toBe(true);
+  it("accepts the 30-day-old boundary", () => {
+    expect(withinIngestWindow(daysBefore(now, 30), now)).toBe(true);
   });
-  it("rejects 7 days and one second old", () => {
-    expect(withinIngestWindow(new Date("2026-09-01T11:59:59.000Z"), now)).toBe(false);
+  it("rejects one millisecond older than 30 days", () => {
+    expect(withinIngestWindow(new Date(daysBefore(now, 30).getTime() - 1), now)).toBe(false);
   });
   it("accepts up to one hour in the future", () => {
     expect(withinIngestWindow(new Date("2026-09-08T13:00:00.000Z"), now)).toBe(true);

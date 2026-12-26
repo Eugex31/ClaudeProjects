@@ -17,7 +17,8 @@ type ContentKey =
   | "mediaAssetId"
   | "playlistId"
   | "campaignId"
-  | "scheduleRuleId";
+  | "scheduleRuleId"
+  | "canvasId";
 
 /**
  * `POST /api/player/events` -- a paired player reports the airings it displayed.
@@ -120,7 +121,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         return new Set(rows.map((r) => r.id));
       };
 
-      const [assetSet, playlistSet, campaignSet, ruleSet] = await Promise.all([
+      const [assetSet, playlistSet, campaignSet, ruleSet, canvasSet] = await Promise.all([
         resolvable(uniqueIds("mediaAssetId"), (ids) =>
           prisma.mediaAsset.findMany({
             where: { id: { in: ids }, organizationId: org },
@@ -145,6 +146,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             select: { id: true },
           }),
         ),
+        resolvable(uniqueIds("canvasId"), (ids) =>
+          prisma.canvas.findMany({
+            where: { id: { in: ids }, organizationId: org },
+            select: { id: true },
+          }),
+        ),
       ]);
 
       const keep = (value: string | null | undefined, set: Set<string>) =>
@@ -159,6 +166,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         source: e.source,
         campaignId: keep(e.campaignId, campaignSet),
         scheduleRuleId: keep(e.scheduleRuleId, ruleSet),
+        canvasId: keep(e.canvasId, canvasSet),
         airedAt: new Date(e.airedAt),
         durationSeconds: e.durationSeconds,
       }));

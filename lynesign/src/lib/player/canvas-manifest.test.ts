@@ -63,7 +63,7 @@ describe("assembleCanvasManifest", () => {
       revision: 4,
       width: 1920,
       height: 1080,
-      background: { color: "#000000", imageUrl: null },
+      background: { color: "#000000", imageUrl: null, mediaAssetId: null },
     });
   });
 
@@ -162,7 +162,7 @@ describe("assembleCanvasManifest", () => {
             pic("ok", {
               picture: {
                 mode: "fit",
-                mediaAsset: { kind: "IMAGE", storageKey: "img-key", status: "READY", archivedAt: null },
+                mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "img-key", status: "READY", archivedAt: null },
               },
             }),
             pic("no-picture", { picture: null }),
@@ -170,25 +170,25 @@ describe("assembleCanvasManifest", () => {
             pic("processing", {
               picture: {
                 mode: null,
-                mediaAsset: { kind: "IMAGE", storageKey: "k", status: "PROCESSING", archivedAt: null },
+                mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "k", status: "PROCESSING", archivedAt: null },
               },
             }),
             pic("archived", {
               picture: {
                 mode: null,
-                mediaAsset: { kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: new Date("2026-01-01T00:00:00Z") },
+                mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: new Date("2026-01-01T00:00:00Z") },
               },
             }),
             pic("no-key", {
               picture: {
                 mode: null,
-                mediaAsset: { kind: "IMAGE", storageKey: null, status: "READY", archivedAt: null },
+                mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: null, status: "READY", archivedAt: null },
               },
             }),
             pic("empty-key", {
               picture: {
                 mode: null,
-                mediaAsset: { kind: "IMAGE", storageKey: "", status: "READY", archivedAt: null },
+                mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "", status: "READY", archivedAt: null },
               },
             }),
           ],
@@ -197,7 +197,7 @@ describe("assembleCanvasManifest", () => {
     });
     const out = run(tree);
     expect(out.panels[0].frames.map((f) => f.id)).toEqual(["ok"]);
-    expect(out.panels[0].frames[0].image).toEqual({ url: "signed:img-key", mode: "fit" });
+    expect(out.panels[0].frames[0].image).toEqual({ url: "signed:img-key", mode: "fit", mediaAssetId: "asset-img" });
   });
 
   it("drops a VIDEO frame that is not renderable and keeps a duration of 0", () => {
@@ -212,6 +212,7 @@ describe("assembleCanvasManifest", () => {
               content: {
                 video: {
                   mediaAsset: {
+                    id: "asset-vid",
                     kind: "VIDEO",
                     storageKey: "vid-key",
                     durationSeconds: 42,
@@ -227,7 +228,7 @@ describe("assembleCanvasManifest", () => {
               type: "VIDEO",
               content: {
                 video: {
-                  mediaAsset: { kind: "VIDEO", storageKey: "k", durationSeconds: null, status: "PROCESSING", archivedAt: null },
+                  mediaAsset: { id: "asset-vid", kind: "VIDEO", storageKey: "k", durationSeconds: null, status: "PROCESSING", archivedAt: null },
                 },
               },
             }),
@@ -237,6 +238,7 @@ describe("assembleCanvasManifest", () => {
               content: {
                 video: {
                   mediaAsset: {
+                    id: "asset-vid",
                     kind: "VIDEO",
                     storageKey: "k",
                     durationSeconds: null,
@@ -251,7 +253,7 @@ describe("assembleCanvasManifest", () => {
               type: "VIDEO",
               content: {
                 video: {
-                  mediaAsset: { kind: "VIDEO", storageKey: null, durationSeconds: null, status: "READY", archivedAt: null },
+                  mediaAsset: { id: "asset-vid", kind: "VIDEO", storageKey: null, durationSeconds: null, status: "READY", archivedAt: null },
                 },
               },
             }),
@@ -262,7 +264,7 @@ describe("assembleCanvasManifest", () => {
     const out = run(tree);
     expect(out.panels[0].frames.map((f) => f.id)).toEqual(["ok"]);
     expect(out.panels[0].frames[0].durationSeconds).toBe(0);
-    expect(out.panels[0].frames[0].video).toEqual({ url: "signed:vid-key", durationSeconds: 42 });
+    expect(out.panels[0].frames[0].video).toEqual({ url: "signed:vid-key", durationSeconds: 42, mediaAssetId: "asset-vid" });
   });
 
   it("drops a WEB frame with a null content.web or an empty url", () => {
@@ -380,7 +382,7 @@ describe("assembleCanvasManifest", () => {
   it("calls signUrl once per distinct storageKey across pictures, videos, and the background", () => {
     const sign = vi.fn((key: string) => `signed:${key}`);
     const tree = makeTree({
-      backgroundImage: { storageKey: "bg-key" },
+      backgroundImage: { id: "asset-bg", storageKey: "bg-key" },
       panels: [
         makePanel({
           id: "p1",
@@ -388,12 +390,12 @@ describe("assembleCanvasManifest", () => {
             makeFrame({
               id: "img-a",
               type: "PICTURE",
-              content: { picture: { mode: null, mediaAsset: { kind: "IMAGE", storageKey: "shared", status: "READY", archivedAt: null } } },
+              content: { picture: { mode: null, mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "shared", status: "READY", archivedAt: null } } },
             }),
             makeFrame({
               id: "img-b",
               type: "PICTURE",
-              content: { picture: { mode: null, mediaAsset: { kind: "IMAGE", storageKey: "shared", status: "READY", archivedAt: null } } },
+              content: { picture: { mode: null, mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "shared", status: "READY", archivedAt: null } } },
             }),
           ],
         }),
@@ -404,7 +406,7 @@ describe("assembleCanvasManifest", () => {
             makeFrame({
               id: "vid",
               type: "VIDEO",
-              content: { video: { mediaAsset: { kind: "VIDEO", storageKey: "vid-key", durationSeconds: 5, status: "READY", archivedAt: null } } },
+              content: { video: { mediaAsset: { id: "asset-vid", kind: "VIDEO", storageKey: "vid-key", durationSeconds: 5, status: "READY", archivedAt: null } } },
             }),
           ],
         }),
@@ -414,14 +416,16 @@ describe("assembleCanvasManifest", () => {
     expect(sign).toHaveBeenCalledTimes(3);
     expect(sign.mock.calls.map((c) => c[0]).sort()).toEqual(["bg-key", "shared", "vid-key"]);
     expect(out.background.imageUrl).toBe("signed:bg-key");
+    expect(out.background.mediaAssetId).toBe("asset-bg");
     expect(out.panels[0].frames.map((f) => f.image?.url)).toEqual(["signed:shared", "signed:shared"]);
     expect(out.panels[1].frames[0].video?.url).toBe("signed:vid-key");
   });
 
   it("leaves imageUrl null when the background image storageKey is null", () => {
-    const tree = makeTree({ backgroundImage: { storageKey: null } });
+    const tree = makeTree({ backgroundImage: { id: "asset-bg", storageKey: null } });
     const out = run(tree);
     expect(out.background.imageUrl).toBeNull();
+    expect(out.background.mediaAssetId).toBeNull();
   });
 
   it("lowercases the kind for all five renderable types", () => {
@@ -434,13 +438,13 @@ describe("assembleCanvasManifest", () => {
               id: "b",
               sortOrder: 1,
               type: "PICTURE",
-              content: { picture: { mode: null, mediaAsset: { kind: "IMAGE", storageKey: "k1", status: "READY", archivedAt: null } } },
+              content: { picture: { mode: null, mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "k1", status: "READY", archivedAt: null } } },
             }),
             makeFrame({
               id: "c",
               sortOrder: 2,
               type: "VIDEO",
-              content: { video: { mediaAsset: { kind: "VIDEO", storageKey: "k2", durationSeconds: 1, status: "READY", archivedAt: null } } },
+              content: { video: { mediaAsset: { id: "asset-vid", kind: "VIDEO", storageKey: "k2", durationSeconds: 1, status: "READY", archivedAt: null } } },
             }),
             makeFrame({ id: "d", sortOrder: 3, type: "MEMO", content: { memo: { body: "m" } } }),
             makeFrame({ id: "e", sortOrder: 4, type: "WEB", content: { web: { url: "https://e.com" } } }),
@@ -454,7 +458,7 @@ describe("assembleCanvasManifest", () => {
 
   it("produces a manifest with no Date anywhere in its JSON", () => {
     const tree = makeTree({
-      backgroundImage: { storageKey: "bg" },
+      backgroundImage: { id: "asset-bg", storageKey: "bg" },
       panels: [
         makePanel({
           frames: [
@@ -464,7 +468,7 @@ describe("assembleCanvasManifest", () => {
               content: {
                 picture: {
                   mode: "fill",
-                  mediaAsset: { kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: new Date("2020-01-01T00:00:00Z") },
+                  mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: new Date("2020-01-01T00:00:00Z") },
                 },
               },
             }),
@@ -475,7 +479,7 @@ describe("assembleCanvasManifest", () => {
               content: {
                 picture: {
                   mode: "fill",
-                  mediaAsset: { kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: null },
+                  mediaAsset: { id: "asset-img", kind: "IMAGE", storageKey: "k", status: "READY", archivedAt: null },
                 },
               },
             }),

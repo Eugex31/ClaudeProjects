@@ -26,15 +26,15 @@ type GroupRow = {
 };
 
 /**
- * Shared body of both proof-of-play reports. Groups `PlaybackEvent` by one of
- * its two rule columns, then resolves the surviving entity names.
+ * Shared body of the proof-of-play reports. Groups `PlaybackEvent` by one of
+ * its attribution columns, then resolves the surviving entity names.
  *
  * `"Screen"` is always joined so `locations_reached` has a column to count and
  * so an optional location filter has its `s` alias. That makes
  * `playbackEventRawFilter`'s own `joinLocation` redundant here; only its
  * `whereSql` is used, carrying the `airedAt` bounds plus any `screenId` /
  * `locationId` narrowing. `${groupColumn}` is a fixed identifier fragment, never
- * caller input. A group whose id no longer resolves to a row (the rule was
+ * caller input. A group whose id no longer resolves to a row (the entity was
  * deleted since the events were recorded) is dropped: proof-of-play is about
  * entities that still exist to be proven.
  */
@@ -69,7 +69,7 @@ async function proofOfPlay(
   const rows: ProofRow[] = [];
   for (const g of grouped) {
     const name = nameById.get(g.group_id);
-    if (name === undefined) continue; // rule deleted since its events were recorded
+    if (name === undefined) continue; // entity deleted since its events were recorded
     rows.push({
       id: g.group_id,
       name,
@@ -116,6 +116,22 @@ export async function getScheduleProofOfPlay(
   return withOrgTransaction(orgId, (tx) =>
     proofOfPlay(tx, orgId, range, Prisma.sql`e."scheduleRuleId"`, (ids) =>
       tx.scheduleRule.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+    ),
+  );
+}
+
+/**
+ * Per-canvas counterpart of `getCampaignProofOfPlay`, grouping on `canvasId`
+ * and resolving names from `Canvas`. Archived canvases still resolve, so their
+ * past airings stay provable.
+ */
+export async function getCanvasProofOfPlay(
+  orgId: string,
+  range: AnalyticsRange,
+): Promise<ProofRow[]> {
+  return withOrgTransaction(orgId, (tx) =>
+    proofOfPlay(tx, orgId, range, Prisma.sql`e."canvasId"`, (ids) =>
+      tx.canvas.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
     ),
   );
 }

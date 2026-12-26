@@ -47,7 +47,7 @@ export async function buildCanvasManifest(
   const canvas = await db.canvas.findFirst({
     where: { id: canvasId, organizationId, archivedAt: null },
     include: {
-      backgroundImage: { select: { storageKey: true } },
+      backgroundImage: { select: { id: true, storageKey: true } },
       panels: {
         where: { organizationId },
         orderBy: { zIndex: "asc" },
@@ -63,6 +63,7 @@ export async function buildCanvasManifest(
                     include: {
                       mediaAsset: {
                         select: {
+                          id: true,
                           kind: true,
                           storageKey: true,
                           status: true,
@@ -75,6 +76,7 @@ export async function buildCanvasManifest(
                     include: {
                       mediaAsset: {
                         select: {
+                          id: true,
                           kind: true,
                           storageKey: true,
                           status: true,

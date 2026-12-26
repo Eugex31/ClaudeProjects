@@ -9,6 +9,7 @@ import { getPlaybackSummary } from "@/lib/analytics/summary";
 import { getContentPerformance } from "@/lib/analytics/content";
 import {
   getCampaignProofOfPlay,
+  getCanvasProofOfPlay,
   getScheduleProofOfPlay,
 } from "@/lib/analytics/proof-of-play";
 import type { AnalyticsRange } from "@/lib/analytics/types";
@@ -47,7 +48,7 @@ function parseYmd(value: string | undefined): Date | null {
  * `analytics.view` and scopes `ctx.db` and `ctx.organizationId`. The range comes
  * from `?from` / `?to` (inclusive end day, so the exclusive bound is that day
  * plus one), each falling back to a rolling 30-day default, with `?location` /
- * `?screen` as optional narrowings. The four report reads run together, then the
+ * `?screen` as optional narrowings. The five report reads run together, then the
  * summary tiles, the plays-by-day chart, and the content and proof-of-play
  * tables render from the results. When nothing played in the range only an
  * empty-state line shows. Only strings, numbers, and plain objects cross into
@@ -117,11 +118,12 @@ export default async function AnalyticsPage({
     screenId: screenParam || undefined,
   };
 
-  const [summary, content, campaigns, schedule] = await Promise.all([
+  const [summary, content, campaigns, schedule, canvases] = await Promise.all([
     getPlaybackSummary(ctx.organizationId, range),
     getContentPerformance(ctx.organizationId, range),
     getCampaignProofOfPlay(ctx.organizationId, range),
     getScheduleProofOfPlay(ctx.organizationId, range),
+    getCanvasProofOfPlay(ctx.organizationId, range),
   ]);
 
   const fromYMD = range.from.toISOString().slice(0, 10);
@@ -146,9 +148,9 @@ export default async function AnalyticsPage({
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Total plays" value={summary.totalPlays} />
+        <StatTile label="Media plays" value={summary.totalPlays} />
         <StatTile
-          label="Play hours"
+          label="Media hours"
           value={(summary.totalPlaySeconds / 3600).toFixed(1)}
         />
         <StatTile
@@ -158,7 +160,7 @@ export default async function AnalyticsPage({
         <StatTile label="Distinct assets" value={summary.distinctAssets} />
       </div>
 
-      {summary.totalPlays === 0 ? (
+      {summary.totalPlays === 0 && canvases.length === 0 ? (
         <p className="text-sm text-body">
           No playback reported for this range. Paired players report airings once
           they are running.
@@ -183,6 +185,11 @@ export default async function AnalyticsPage({
               title="Schedule rules"
               kind="schedule"
               rows={schedule}
+            />
+            <ProofOfPlayTable
+              title="Canvases"
+              kind="canvas"
+              rows={canvases}
             />
           </section>
         </div>

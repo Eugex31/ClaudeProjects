@@ -4,6 +4,7 @@
 
 export interface ManifestItem {
   id: string;
+  mediaAssetId: string;
   kind: "IMAGE" | "VIDEO" | "WEB";
   url: string;
   durationSeconds: number; // 0 for a video of unknown length => play to natural end
@@ -61,6 +62,7 @@ export function assembleManifest(args: {
 
     manifest.push({
       id: item.id,
+      mediaAssetId: item.mediaAssetId,
       kind: asset.kind,
       url,
       durationSeconds: resolveDuration(item, asset, playlist),

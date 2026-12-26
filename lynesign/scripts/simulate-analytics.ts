@@ -299,7 +299,8 @@ async function main() {
         campaigns,
         schedule: scheduleInput,
       });
-      if (resolved.source === "none") continue;
+      // Canvas playback has no playlist items to record as proof of play.
+      if (resolved.source === "none" || resolved.source === "canvas") continue;
 
       const playlist = playlistById.get(resolved.playlistId);
       if (!playlist || playlist.items.length === 0) continue;

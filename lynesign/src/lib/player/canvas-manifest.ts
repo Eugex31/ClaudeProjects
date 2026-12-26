@@ -12,7 +12,7 @@ export type CanvasTree = {
   width: number;
   height: number;
   backgroundColor: string | null;
-  backgroundImage: { storageKey: string | null } | null;
+  backgroundImage: { id: string; storageKey: string | null } | null;
   panels: Array<{
     id: string;
     name: string | null;
@@ -39,6 +39,7 @@ export type CanvasTree = {
         picture?: {
           mode: string | null;
           mediaAsset: {
+            id: string;
             kind: "IMAGE";
             storageKey: string | null;
             status: string;
@@ -47,6 +48,7 @@ export type CanvasTree = {
         } | null;
         video?: {
           mediaAsset: {
+            id: string;
             kind: "VIDEO";
             storageKey: string | null;
             durationSeconds: number | null;
@@ -65,8 +67,8 @@ export type CanvasManifestFrame = {
   id: string;
   durationSeconds: number;
   kind: "image" | "video" | "text" | "clock" | "web";
-  image?: { url: string; mode: string | null };
-  video?: { url: string; durationSeconds: number | null };
+  image?: { url: string; mediaAssetId: string; mode: string | null };
+  video?: { url: string; mediaAssetId: string; durationSeconds: number | null };
   text?: { body: string };
   clock?: {
     showDate: boolean;
@@ -96,7 +98,11 @@ export type CanvasManifest = {
   revision: number;
   width: number;
   height: number;
-  background: { color: string | null; imageUrl: string | null };
+  background: {
+    color: string | null;
+    imageUrl: string | null;
+    mediaAssetId: string | null;
+  };
   panels: CanvasManifestPanel[];
 };
 
@@ -121,6 +127,8 @@ export function assembleCanvasManifest(
 ): CanvasManifest {
   const urlByKey = buildUrlByKey(tree, signUrl);
   const backgroundKey = nonEmpty(tree.backgroundImage?.storageKey ?? null);
+  const backgroundUrl =
+    backgroundKey == null ? null : urlByKey.get(backgroundKey) ?? null;
 
   const panels: CanvasManifestPanel[] = [];
   for (const panel of [...tree.panels].sort(comparePanels)) {
@@ -150,7 +158,9 @@ export function assembleCanvasManifest(
     height: tree.height,
     background: {
       color: tree.backgroundColor,
-      imageUrl: backgroundKey == null ? null : urlByKey.get(backgroundKey) ?? null,
+      imageUrl: backgroundUrl,
+      mediaAssetId:
+        backgroundUrl == null ? null : tree.backgroundImage?.id ?? null,
     },
     panels,
   };
@@ -212,7 +222,7 @@ function assembleFrame(
         id: frame.id,
         durationSeconds: frame.durationSeconds,
         kind: "image",
-        image: { url, mode: picture?.mode ?? null },
+        image: { url, mediaAssetId: asset.id, mode: picture?.mode ?? null },
       };
     }
     case "VIDEO": {
@@ -224,7 +234,11 @@ function assembleFrame(
         id: frame.id,
         durationSeconds: frame.durationSeconds,
         kind: "video",
-        video: { url, durationSeconds: asset.durationSeconds ?? null },
+        video: {
+          url,
+          mediaAssetId: asset.id,
+          durationSeconds: asset.durationSeconds ?? null,
+        },
       };
     }
     case "MEMO": {

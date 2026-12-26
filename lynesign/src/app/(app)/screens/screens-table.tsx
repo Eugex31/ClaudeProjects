@@ -19,6 +19,9 @@ export interface ScreenTableRow {
   canvasId: string | null;
   playlistName: string | null;
   canvasName: string | null;
+  /** Label of what the player last reported, or null if it never has. */
+  nowPlaying: string | null;
+  lowSpace: boolean;
 }
 
 interface NamedRow {
@@ -41,6 +44,12 @@ function contentSourceLabel(row: ScreenTableRow): string {
   if (row.canvasId) return `Canvas: ${row.canvasName ?? "Unknown"}`;
   if (row.playlistId) return `Playlist: ${row.playlistName ?? "Unknown"}`;
   return "None";
+}
+
+/** A report from a screen that is not online may be stale, so it says so. */
+function nowPlayingText(row: ScreenTableRow): string {
+  if (row.nowPlaying == null) return "Not reported";
+  return row.status === "ONLINE" ? row.nowPlaying : `Last reported: ${row.nowPlaying}`;
 }
 
 /**
@@ -128,6 +137,18 @@ export function ScreensTable({
       key: "contentSource",
       header: "Content source",
       render: (row) => contentSourceLabel(row),
+    },
+    {
+      key: "nowPlaying",
+      header: "Now playing",
+      render: (row) => (
+        <>
+          <div>{nowPlayingText(row)}</div>
+          {row.lowSpace ? (
+            <div className="text-xs text-amber-700 dark:text-amber-400">Low storage</div>
+          ) : null}
+        </>
+      ),
     },
     { key: "lastSeen", header: "Last seen" },
     {

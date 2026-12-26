@@ -220,6 +220,15 @@ describe("assembleManifest", () => {
     expect(out[0]).toMatchObject({ mimeType: null, width: null, height: null, kind: "WEB" });
   });
 
+  it("carries the media asset id of each item", () => {
+    const items = [makeItem()];
+    const assetsById = new Map<string, AssetLike>([["asset-1", makeAsset()]]);
+
+    const out = run({ items, assetsById });
+
+    expect(out[0].mediaAssetId).toBe("asset-1");
+  });
+
   it("takes kind from the asset and never throws on an empty item list", () => {
     expect(run()).toEqual([]);
   });

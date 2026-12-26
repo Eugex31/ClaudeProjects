@@ -10,7 +10,7 @@ import { resetDb, seedPlans } from "../helpers/db";
  *   asset, a playlist, and eight PlaybackEvent rows across three distinct UTC
  *   days with known totals (day -3: 2 plays / 30s, day -2: 3 plays / 45s,
  *   day -1: 3 plays / 60s, so 8 plays / 135s) -> open /analytics -> the summary
- *   tiles read 8 total plays and (135 / 3600) play hours -> the content table
+ *   tiles read 8 media plays and (135 / 3600) media hours -> the content table
  *   lists the seeded asset -> the plays-by-day chart draws at least one bar
  *   -> move the From date past the oldest day and the total drops to 6.
  *
@@ -133,8 +133,8 @@ test("register, then read the analytics summary and narrow the date range", asyn
   const tile = (label: string) =>
     page.locator('[data-slot="card"]').filter({ hasText: label });
 
-  await expect(tile("Total plays")).toContainText("8");
-  await expect(tile("Play hours")).toContainText((135 / 3600).toFixed(1));
+  await expect(tile("Media plays")).toContainText("8");
+  await expect(tile("Media hours")).toContainText((135 / 3600).toFixed(1));
 
   // --- The content table lists the seeded asset ---------------------
   await expect(page.getByRole("cell", { name: ASSET_NAME })).toBeVisible();
@@ -148,5 +148,5 @@ test("register, then read the analytics summary and narrow the date range", asyn
   await fromInput.fill(ymd(day2));
   await fromInput.blur();
 
-  await expect(tile("Total plays")).toContainText("6");
+  await expect(tile("Media plays")).toContainText("6");
 });

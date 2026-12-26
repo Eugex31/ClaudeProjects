@@ -25,7 +25,8 @@ async function main() {
     where: { organizationId: org.id, role: "OWNER" },
     include: { user: true },
   });
-  const ownerUserId = owner?.userId;
+  if (!owner) throw new Error(`"${ORG_NAME}" has no owner.`);
+  const ownerUserId = owner.userId;
 
   const existingLocations = await prisma.location.count({ where: { organizationId: org.id } });
   if (existingLocations > 0 && !FORCE) {
@@ -45,7 +46,7 @@ async function main() {
     async (tx) => {
       // ---- Locations: one region parent + five sites --------------------
       const usa = await tx.location.create({
-        data: { name: "United States", timeZone: "America/New_York", locale: "en-US" },
+        data: { organizationId: org.id, name: "United States", timeZone: "America/New_York", locale: "en-US" },
       });
 
       const site = async (data: {
@@ -59,6 +60,7 @@ async function main() {
       }) =>
         tx.location.create({
           data: {
+            organizationId: org.id,
             parentId: usa.id,
             countryCode: "US",
             locale: "en-US",
@@ -141,6 +143,7 @@ async function main() {
       const screens: { name: string; status: string; pairingCode?: string }[] = [];
       for (const p of plans) {
         const base = {
+          organizationId: org.id,
           locationId: p.loc.id,
           name: p.name,
           orientation: p.orientation ?? "landscape",
@@ -167,11 +170,12 @@ async function main() {
       // ---- A pending teammate invitation -----------------------------
       await tx.invitation.create({
         data: {
+          organizationId: org.id,
           email: "maria@costasignage.test",
           role: "MANAGER",
           token: newDeviceToken().raw,
           expiresAt: new Date(now + 7 * 86_400_000),
-          invitedByUserId: ownerUserId ?? undefined,
+          invitedByUserId: ownerUserId,
         },
       });
 
@@ -202,7 +206,7 @@ async function main() {
     await writeAudit({
       organizationId: org.id,
       actorType: "USER",
-      actorId: ownerUserId ?? undefined,
+      actorId: ownerUserId,
       action: f.action,
       targetType: f.targetType,
       metadata: { simulated: true },

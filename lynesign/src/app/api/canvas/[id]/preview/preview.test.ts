@@ -113,7 +113,7 @@ async function seedImageCanvas(orgId: string) {
 suite("GET /api/canvas/[id]/preview", () => {
   it("returns the assembled canvas manifest with a presigned image url", async () => {
     const { org } = await bindOrg("canvas-prev");
-    const { canvas, panel } = await seedImageCanvas(org.id);
+    const { canvas, panel, asset } = await seedImageCanvas(org.id);
 
     const res = await call(canvas.id);
     expect(res.status).toBe(200);
@@ -132,9 +132,51 @@ suite("GET /api/canvas/[id]/preview", () => {
     expect(previewPanel.frames[0].kind).toBe("image");
     expect(previewPanel.frames[0].durationSeconds).toBe(12);
     expect(previewPanel.frames[0].image?.mode).toBe("fill");
+    expect(previewPanel.frames[0].image?.mediaAssetId).toBe(asset.id);
     expect(previewPanel.frames[0].image?.url).toContain(
       process.env.STORAGE_ENDPOINT ?? "http://localhost:9000",
     );
+  });
+
+  it("carries the media asset ids of the video and the background image", async () => {
+    const { org } = await bindOrg("canvas-prev-ids");
+    const { canvas, panel } = await seedImageCanvas(org.id);
+    const background = await readyImage(org.id, "Backdrop");
+    await prisma.canvas.update({
+      where: { id: canvas.id },
+      data: { backgroundImageId: background.id },
+    });
+
+    const video = await prisma.mediaAsset.create({
+      data: { organizationId: org.id, kind: "VIDEO", status: "READY", name: "Clip", sizeBytes: BigInt(1) },
+    });
+    await prisma.mediaAsset.update({
+      where: { id: video.id },
+      data: { storageKey: assetStorageKey(org.id, video.id, ".mp4") },
+    });
+    const frame = await prisma.frame.create({
+      data: {
+        organizationId: org.id,
+        panelId: panel.id,
+        type: "VIDEO",
+        sortOrder: 1,
+        durationSeconds: 0,
+      },
+    });
+    await prisma.content.create({
+      data: {
+        organizationId: org.id,
+        frameId: frame.id,
+        video: { create: { organizationId: org.id, mediaAssetId: video.id } },
+      },
+    });
+
+    const res = await call(canvas.id);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CanvasManifest;
+
+    expect(body.background.mediaAssetId).toBe(background.id);
+    expect(body.panels[0].frames[1].video?.mediaAssetId).toBe(video.id);
   });
 
   it("404s for a canvas in another organization", async () => {

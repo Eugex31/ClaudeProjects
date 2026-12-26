@@ -15,3 +15,6 @@ next-env.d.ts
 
 # Claude workflow scratch (CLAUDE.md), not a project artifact
 /tasks/
+
+# built player
+/player/dist/

@@ -174,13 +174,58 @@ describe("POST /api/player/events", () => {
     expect(row?.mediaAssetId).toBeNull();
   });
 
+  it("stores a canvas airing with its canvas id", async () => {
+    const token = `events-${Date.now()}-${rand()}`;
+    const { org, screen } = await seed(token);
+    const canvas = await prisma.canvas.create({
+      data: { organizationId: org.id, name: "Menu", width: 1920, height: 1080 },
+    });
+
+    const batch = {
+      events: [event({ screenId: screen.id, source: "canvas", canvasId: canvas.id })],
+    };
+
+    const res = await callEvents(token, batch);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1, duplicates: 0, dropped: 0 });
+
+    const row = await prisma.playbackEvent.findFirst({
+      where: { id: batch.events[0].id, organizationId: org.id },
+    });
+    expect(row?.source).toBe("canvas");
+    expect(row?.canvasId).toBe(canvas.id);
+  });
+
+  it("stores null for another organization's canvas id", async () => {
+    const token = `events-${Date.now()}-${rand()}`;
+    const { org, screen } = await seed(token);
+    const other = await seed(`events-${Date.now()}-${rand()}`);
+    const foreignCanvas = await prisma.canvas.create({
+      data: { organizationId: other.org.id, name: "Theirs", width: 1920, height: 1080 },
+    });
+
+    const batch = {
+      events: [event({ screenId: screen.id, source: "canvas", canvasId: foreignCanvas.id })],
+    };
+
+    const res = await callEvents(token, batch);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1, duplicates: 0, dropped: 0 });
+
+    const row = await prisma.playbackEvent.findFirst({
+      where: { id: batch.events[0].id, organizationId: org.id },
+    });
+    expect(row).not.toBeNull();
+    expect(row?.canvasId).toBeNull();
+  });
+
   it("drops an event outside the ingest window and keeps an in-window one", async () => {
     const token = `events-${Date.now()}-${rand()}`;
     const { screen } = await seed(token);
 
     const stale = event({
       screenId: screen.id,
-      airedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(),
+      airedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
     });
     const fresh = event({ screenId: screen.id });
     const batch = { events: [stale, fresh] };
@@ -227,7 +272,7 @@ describe("POST /api/player/events", () => {
     const stale = () =>
       event({
         screenId: screen.id,
-        airedAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+        airedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString(),
       });
     const batch = { events: [stale(), stale(), stale()] };
 

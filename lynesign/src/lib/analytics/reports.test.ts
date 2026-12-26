@@ -4,7 +4,11 @@ import { prisma } from "@/lib/db/root";
 import { resetDb, seedPlans } from "@/test/helpers/db";
 import { getPlaybackSummary } from "@/lib/analytics/summary";
 import { getContentPerformance } from "@/lib/analytics/content";
-import { getCampaignProofOfPlay, getScheduleProofOfPlay } from "@/lib/analytics/proof-of-play";
+import {
+  getCampaignProofOfPlay,
+  getCanvasProofOfPlay,
+  getScheduleProofOfPlay,
+} from "@/lib/analytics/proof-of-play";
 
 /**
  * Task 6 covers the first two read-time reporting aggregates over
@@ -461,6 +465,37 @@ describe("getScheduleProofOfPlay", () => {
         locationsReached: 1,
         firstAiredAt: "2026-09-02T12:00:00.000Z",
         lastAiredAt: "2026-09-03T14:00:00.000Z",
+      },
+    ]);
+  });
+});
+
+describe("getCanvasProofOfPlay", () => {
+  it("canvas proof of play counts airings per canvas", async () => {
+    const canvas = await prisma.canvas.create({
+      data: { organizationId: orgId, name: "Lobby Canvas", width: 1920, height: 1080 },
+    });
+    const suffix = canvas.id;
+    await prisma.playbackEvent.createMany({
+      data: [
+        { id: `${suffix}-v1`, organizationId: orgId, screenId: s1Id, canvasId: canvas.id, source: "canvas", airedAt: new Date("2026-09-02T08:00:00.000Z"), durationSeconds: 10 },
+        { id: `${suffix}-v2`, organizationId: orgId, screenId: s1Id, canvasId: canvas.id, source: "canvas", airedAt: new Date("2026-09-03T08:00:00.000Z"), durationSeconds: 20 },
+        { id: `${suffix}-p1`, organizationId: orgId, screenId: s2Id, source: "playlist", airedAt: new Date("2026-09-04T08:00:00.000Z"), durationSeconds: 30 },
+      ],
+    });
+
+    const rows = await getCanvasProofOfPlay(orgId, { from: FROM, to: TO });
+
+    expect(rows).toEqual([
+      {
+        id: canvas.id,
+        name: "Lobby Canvas",
+        airings: 2,
+        playSeconds: 30,
+        screensReached: 1,
+        locationsReached: 1,
+        firstAiredAt: "2026-09-02T08:00:00.000Z",
+        lastAiredAt: "2026-09-03T08:00:00.000Z",
       },
     ]);
   });

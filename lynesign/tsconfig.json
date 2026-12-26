@@ -37,7 +37,6 @@
     "**/*.mts"
   ],
   "exclude": [
-    "node_modules",
-    "scripts/simulate-*.ts"
+    "node_modules"
   ]
 }

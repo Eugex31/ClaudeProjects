@@ -1,0 +1,488 @@
+// The player's brain: pairs with the server, checks in, downloads new content
+// and switches to it, and reports what was shown.
+//
+// Checking in, downloading, reporting and flushing run side by side, so a slow
+// download or a long backlog never makes the screen look offline. Everything
+// that belongs to one pairing hangs off one Session object. After every wait,
+// code compares its session with the current one and stops when they differ, so
+// work that outlives an unpair cannot touch what comes after it.
+
+import { randomUUID } from "node:crypto";
+
+import type { AiredReport, PlayerState, Showing } from "../shared/protocol";
+import { contentOf, mapFiles, type Content } from "./content";
+import type { createMediaCache } from "./media";
+import type { createQueue, SendOutcome } from "./queue";
+import {
+  createServerClient,
+  isPairResponse,
+  isSyncResponse,
+  type HeartbeatBody,
+  type PairResponse,
+  type ServerResult,
+} from "./server-client";
+import type { createStore } from "./store";
+
+const UNPAIRED_POLL_SECONDS = 60;
+/** A longer wait than this would leave a screen unchecked, and can overflow the timer. */
+const MAX_POLL_SECONDS = 3600;
+/** How soon a check-in is repeated after one fails, to learn whether the server is gone. */
+const RETRY_SECONDS = 5;
+/** A page silent for longer than this is not known to show anything. */
+const SHOWING_SILENCE_MS = 15_000;
+/** A page silent for longer than this has crashed or hung. */
+const ALIVE_SILENCE_MS = 60_000;
+const MAX_DURATION_SECONDS = 86_400;
+const NOT_RECOGNIZED = "That pairing code was not recognized.";
+const NOT_REACHED = "The server could not be reached. Check the address and the network.";
+/** What pair() answers when there is a pairing, or one under way. */
+export const ALREADY_PAIRED = "This player is already paired.";
+
+type Session = {
+  client: ReturnType<typeof createServerClient>;
+  token: string;
+  screenId: string;
+  pollSeconds: number;
+  online: boolean;
+  /** What the log last said about the connection. Null before it has said anything. */
+  announced: boolean | null;
+  /** Check-ins started, and how many there were when one first failed. Null after a good one. */
+  checkIns: number;
+  failedAt: number | null;
+  lowSpace: boolean;
+  /** On screen now. */
+  active: Content;
+  /** On screen before that. Its last reports can arrive after the switch. */
+  previous: Content | null;
+  /** The server's latest answer. Becomes active once its files are here. */
+  newest: Content;
+  /** How many syncs were started, and which of them brought the newest answer. */
+  syncsStarted: number;
+  newestSync: number;
+  /** Files of the newest content the store refused, with syncsStarted at the first request. */
+  refused: Map<string, number>;
+  /** Files of the active content on the card, and those known to be missing. */
+  saved: Set<string>;
+  unavailable: Set<string>;
+  /** Identifies what content.json holds, and names its files. */
+  stored: string;
+  storedFiles: string[];
+  syncing: Promise<void> | null;
+  beating: Promise<void> | null;
+  updating: boolean;
+};
+
+type Download = {
+  saved: Set<string>;
+  unavailable: Set<string>;
+  pending: boolean;
+  lowSpace: boolean;
+};
+
+export function createAgent(deps: {
+  store: ReturnType<typeof createStore>;
+  queue: ReturnType<typeof createQueue>;
+  media: ReturnType<typeof createMediaCache>;
+  fetch: typeof fetch;
+  now: () => Date;
+  /** Milliseconds on a clock that never jumps, unlike the wall clock of a Pi 4. */
+  uptime: () => number;
+}) {
+  const { store, queue, media } = deps;
+
+  let serverUrl = "";
+  let session: Session | null = null;
+  let pairing = false;
+  let flushing = false;
+  let erased: Promise<void> = Promise.resolve();
+  // The start counts as a poll, so that a page is not called dead before it could ask again.
+  let page: { showing: Showing; polledAt: number } = { showing: "idle", polledAt: deps.uptime() };
+
+  function openSession(device: PairResponse, active: Content, online: boolean): Session {
+    return {
+      client: createServerClient(serverUrl, deps.fetch),
+      token: device.deviceToken,
+      screenId: device.screenId,
+      pollSeconds: device.pollIntervalSeconds,
+      online,
+      announced: online ? true : null,
+      checkIns: 0,
+      failedAt: null,
+      lowSpace: false,
+      active,
+      previous: null,
+      newest: active,
+      syncsStarted: 0,
+      newestSync: 0,
+      refused: new Map(),
+      saved: new Set(),
+      unavailable: new Set(),
+      stored: "",
+      storedFiles: [],
+      syncing: null,
+      beating: null,
+      updating: false,
+    };
+  }
+
+  /** Erases all that belongs to a pairing. The server address stays. */
+  async function erase(): Promise<void> {
+    // Waits for a download in progress, so nothing may wait for it. It is ahead
+    // of every download of a later pairing.
+    void attempt("Deleting the media files", () => media.prune(new Set()));
+    await attempt("Deleting the pairing", () => store.remove("device.json"));
+    await attempt("Deleting the content", () => store.remove("content.json"));
+    await attempt("Deleting the play records", () => queue.clear());
+  }
+
+  /** Unpairs when the server no longer knows the device. */
+  async function observe(s: Session, result: ServerResult<unknown>): Promise<void> {
+    if (session !== s || result.kind !== "unpaired") return;
+    session = null;
+    erased = erase();
+    await erased;
+  }
+
+  function setOnline(s: Session, online: boolean): void {
+    s.online = online;
+    if (s.announced === online) return;
+    s.announced = online;
+    if (online) console.log("The server is reached. The player is online.");
+    else console.error("The server cannot be reached. The player is offline.");
+  }
+
+  /**
+   * Sends a sync or a heartbeat and takes in what the answer says about the
+   * connection and the pairing. Going offline takes two failures one after the
+   * other: a request that was already under way when the first one failed does
+   * not count as the second.
+   */
+  async function checkIn<T>(
+    s: Session,
+    request: () => Promise<ServerResult<T>>,
+  ): Promise<ServerResult<T>> {
+    const number = ++s.checkIns;
+    const result = await request();
+    if (session !== s) return result;
+    if (result.kind !== "unreachable") {
+      s.failedAt = null;
+      setOnline(s, true);
+    } else if (s.failedAt === null) {
+      s.failedAt = s.checkIns;
+    } else if (number > s.failedAt) {
+      setOnline(s, false);
+    }
+    await observe(s, result);
+    return result;
+  }
+
+  async function sync(s: Session): Promise<void> {
+    const started = ++s.syncsStarted;
+    const result = await checkIn(s, () => s.client.sync(s.token));
+    if (session !== s || result.kind !== "ok") return;
+
+    s.pollSeconds = result.data.pollIntervalSeconds;
+    const content = contentOf(result.data);
+    if (content.key !== s.newest.key) s.refused = new Map();
+    s.newest = content;
+    s.newestSync = started;
+    // Same playback, but its links and its source can be new.
+    if (s.newest.key === s.active.key) s.active = s.newest;
+    void update(s);
+  }
+
+  /** Brings the screen to the newest content. One at a time per session. */
+  async function update(s: Session): Promise<void> {
+    if (s.updating) return;
+    s.updating = true;
+    try {
+      while (session === s) {
+        const { key } = s.newest;
+        const files = await download(s, key);
+        if (files === null) continue;
+
+        s.lowSpace = files.lowSpace;
+        if (s.active.key !== key) {
+          // The next sync tries again.
+          if (files.pending) return;
+          s.previous = s.active;
+          s.active = s.newest;
+        }
+        s.saved = files.saved;
+        s.unavailable = files.unavailable;
+
+        const written = await attempt("Saving the content", async () => {
+          await save(s);
+          return true;
+        });
+        if (session !== s) return;
+        // Kept: what is on screen and what a restart would show. They differ
+        // when the card refused the write, which this pruning may well cure.
+        await media.prune(new Set([...s.active.files.keys(), ...s.storedFiles]));
+        // The next sync tries the write again.
+        if (!written) return;
+        // A sync during the last steps can have brought new content or a new source.
+        if (s.newest.key === key && s.stored === identityOf(s.active)) return;
+      }
+    } catch (err) {
+      logFault("Updating the content", err);
+    } finally {
+      s.updating = false;
+    }
+  }
+
+  /**
+   * Downloads the files of the newest content, or returns null as soon as that
+   * is no longer the content with this key. Files are requested one by one, so
+   * each uses the latest link and a change is noticed between two files.
+   *
+   * A refusal alone proves nothing: during an outage a portal refuses every
+   * file, and links expire. A file is missing only when a sync that began after
+   * a refused request brought a link and that is refused too. Until then it is
+   * pending.
+   */
+  async function download(s: Session, key: string): Promise<Download | null> {
+    const saved = new Set<string>();
+    const unavailable = new Set<string>();
+    const pending = new Set<string>();
+    let lowSpace = false;
+
+    let ids = [...s.newest.files.keys()];
+    while (ids.length > 0) {
+      for (const id of ids) {
+        const url = s.newest.files.get(id)!; // the same key has the same ids
+        const { newestSync, syncsStarted } = s;
+        const result = await media.ensure([{ id, url }]);
+        if (session !== s || s.newest.key !== key) return null;
+
+        pending.delete(id);
+        if (result.unavailable.has(id)) {
+          const firstRefused = s.refused.get(id) ?? syncsStarted;
+          s.refused.set(id, firstRefused);
+          (newestSync > firstRefused ? unavailable : pending).add(id);
+          continue;
+        }
+        s.refused.delete(id);
+        if (result.saved.has(id)) saved.add(id);
+        else if (result.pending.has(id)) pending.add(id);
+        else lowSpace = s.lowSpace = true;
+      }
+      // A sync during the download can already have brought the link that settles
+      // it. A second refusal is final, so this ends.
+      ids = [...pending].filter((id) => s.newestSync > (s.refused.get(id) ?? Infinity));
+    }
+    return { saved, unavailable, pending: pending.size > 0, lowSpace };
+  }
+
+  /** Keeps the active content for the next start. New links alone are not worth a write. */
+  async function save(s: Session): Promise<void> {
+    const { active } = s;
+    if (s.stored === identityOf(active)) return;
+    await store.writeJson("content.json", active.response);
+    s.stored = identityOf(active);
+    s.storedFiles = [...active.files.keys()];
+  }
+
+  /** What the screen can show, with a local link for every file on the card. */
+  function visible(s: Session) {
+    return mapFiles(s.active.playable, (id, url) => {
+      if (s.saved.has(id)) return `/media/${id}`;
+      return s.unavailable.has(id) ? null : url;
+    });
+  }
+
+  async function heartbeat(s: Session): Promise<void> {
+    // The server keeps the stored value of a field that is left out, so both are
+    // always sent.
+    // What the page has on screen, not what it was last given.
+    const onScreen =
+      page.showing === "content" &&
+      deps.uptime() - page.polledAt <= SHOWING_SILENCE_MS &&
+      visible(s).kind !== "idle";
+    const body: HeartbeatBody = {
+      lowSpace: s.lowSpace,
+      nowPlaying: onScreen ? s.active.origin : { source: "none" },
+    };
+    const result = await checkIn(s, () => s.client.heartbeat(s.token, body));
+    if (session === s && result.kind === "ok") void flush(s);
+  }
+
+  /** Sends the queued records. A second flush would send the same ones again. */
+  async function flush(s: Session): Promise<void> {
+    if (flushing) return;
+    flushing = true;
+    await attempt("Sending the play records", () =>
+      queue.flush(async (batch): Promise<SendOutcome> => {
+        if (session !== s) return "retry";
+        const result = await s.client.events(s.token, batch);
+        // A failed batch says nothing about being online: the check-ins do that.
+        await observe(s, result);
+        if (result.kind === "ok") return "sent";
+        // A 404 comes from a wrong or half deployed server, not from the records.
+        if (result.kind !== "rejected" || result.status === 404) return "retry";
+        console.error(
+          `The server rejected a batch with status ${result.status}. It was dropped, ` +
+            `with ${batch.length} play record${batch.length === 1 ? "" : "s"}.`,
+        );
+        return "drop";
+      }, deps.now()),
+    );
+    flushing = false;
+  }
+
+  /** The ids of the files on the card. One that cannot be read is not there. */
+  async function savedFiles(content: Content): Promise<Set<string>> {
+    const saved = new Set<string>();
+    for (const id of content.files.keys()) {
+      if (await attempt("Reading a media file", () => media.open(id))) saved.add(id);
+    }
+    return saved;
+  }
+
+  return {
+    /** Restores the pairing and the last content. Call once, before the rest. */
+    async load(): Promise<void> {
+      const settings = await store.readJson<{ serverUrl?: unknown }>("settings.json");
+      if (typeof settings?.serverUrl === "string") serverUrl = settings.serverUrl;
+
+      const device = await store.readJson<unknown>("device.json");
+      if (serverUrl === "" || !isPairResponse(device)) {
+        // Finishes an unpair that a power cut interrupted.
+        erased = erase();
+        await erased;
+        return;
+      }
+
+      const last = await attempt("Reading the content", () =>
+        store.readJson<unknown>("content.json"),
+      );
+      const active = contentOf(isSyncResponse(last) ? last : null);
+      const restored = openSession(device, active, false);
+      restored.saved = await savedFiles(active);
+      if (active.response !== null) {
+        restored.stored = identityOf(active);
+        restored.storedFiles = [...active.files.keys()];
+      }
+      session = restored;
+    },
+
+    /**
+     * Checks in. Resolves once the server has answered: new files download in
+     * the background and state() changes when they are complete.
+     */
+    async syncOnce(): Promise<void> {
+      const s = session;
+      if (s === null) return;
+      s.syncing ??= sync(s).finally(() => (s.syncing = null));
+      await s.syncing;
+    },
+
+    /** Reports what is playing, then starts sending records without waiting. */
+    async heartbeatOnce(): Promise<void> {
+      const s = session;
+      if (s === null) return;
+      s.beating ??= heartbeat(s).finally(() => (s.beating = null));
+      await s.beating;
+    },
+
+    state(): PlayerState {
+      if (session === null) return { status: "unpaired", serverUrl };
+      return {
+        status: "ready",
+        online: session.online,
+        contentKey: session.active.key,
+        content: visible(session),
+      };
+    },
+
+    /** The page has asked what to show, and said what is on screen now. */
+    pagePolled(showing: Showing): void {
+      page = { showing, polledAt: deps.uptime() };
+    },
+
+    /** False once the page has been silent so long that it has crashed or hung. */
+    pageAlive(): boolean {
+      return deps.uptime() - page.polledAt <= ALIVE_SILENCE_MS;
+    },
+
+    pollSeconds(): number {
+      if (session === null) return UNPAIRED_POLL_SECONDS;
+      const poll = Math.min(Math.max(1, session.pollSeconds), MAX_POLL_SECONDS);
+      // One failure says nothing yet, so the next check-in comes soon.
+      const unsure = session.online && session.failedAt !== null;
+      return unsure ? Math.min(RETRY_SECONDS, poll) : poll;
+    },
+
+    async pair(address: string, code: string): Promise<{ ok: true } | { error: string }> {
+      if (session !== null || pairing) return { error: ALREADY_PAIRED };
+      pairing = true;
+      try {
+        const result = await createServerClient(address, deps.fetch).pair(code);
+        if (result.kind === "rejected") return { error: NOT_RECOGNIZED };
+        if (result.kind !== "ok") return { error: NOT_REACHED };
+
+        // Must not delete what is written next.
+        await erased;
+        const { deviceToken, screenId, pollIntervalSeconds } = result.data;
+        const device: PairResponse = { deviceToken, screenId, pollIntervalSeconds };
+        await store.writeJson("settings.json", { serverUrl: address });
+        await store.writeJson("device.json", device);
+        serverUrl = address;
+        session = openSession(device, contentOf(null), true);
+        return { ok: true };
+      } finally {
+        pairing = false;
+      }
+    },
+
+    /** Queues a play record. A report the server would reject is ignored. */
+    async aired(report: AiredReport): Promise<void> {
+      const s = session;
+      if (s === null) return;
+      const content = [s.active, s.previous].find((c) => c?.key === report.contentKey);
+      const source = content?.origin.source ?? "none";
+      if (!content || source === "none") return;
+
+      // One bad record would make the server reject its whole batch.
+      const { mediaAssetId } = report;
+      const airedAt = new Date(report.startedAt);
+      const durationSeconds = Math.round(report.durationSeconds);
+      if (mediaAssetId !== null && !hasAsset(content, mediaAssetId)) return;
+      if (Number.isNaN(airedAt.getTime())) return;
+      if (!(durationSeconds >= 0 && durationSeconds <= MAX_DURATION_SECONDS)) return;
+
+      await queue.add({
+        ...content.origin,
+        id: randomUUID(),
+        screenId: s.screenId,
+        source,
+        mediaAssetId,
+        airedAt: airedAt.toISOString(),
+        durationSeconds,
+      });
+    },
+  };
+}
+
+function identityOf(content: Content): string {
+  return JSON.stringify([content.key, content.origin]);
+}
+
+function hasAsset({ files, playable }: Content, id: string): boolean {
+  if (files.has(id)) return true;
+  return playable.kind === "playlist" && playable.items.some((item) => item.mediaAssetId === id);
+}
+
+function logFault(what: string, err: unknown): void {
+  console.error(`${what} failed.`, err);
+}
+
+/** Runs a storage task whose failure must not stop the player. */
+async function attempt<T>(what: string, task: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await task();
+  } catch (err) {
+    logFault(what, err);
+    return undefined;
+  }
+}

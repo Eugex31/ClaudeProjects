@@ -1,0 +1,270 @@
+// Plays a playlist on the screen, one item at a time. An item keeps the link it
+// started with for the whole of its turn, so a file that finishes downloading or
+// a renewed link never starts it over. An item that cannot be played loses its
+// turn and gets another one on the next round.
+
+import * as React from "react";
+
+import type { ManifestItem } from "../../src/lib/player/manifest";
+
+/** Seconds for a picture or web page whose duration is not positive. */
+const MIN_STILL_SECONDS = 3;
+/** A picture that has not loaded, or a video that has not moved, for this long is given up. */
+const STALL_MS = 30_000;
+/** The pause after a whole round in which nothing could be played. */
+const RETRY_ROUND_MS = 10_000;
+
+const FILL: React.CSSProperties = {
+  display: "block",
+  width: "100%",
+  height: "100%",
+  border: 0,
+};
+
+export function IdleScreen(): React.JSX.Element {
+  return (
+    <div
+      data-idle
+      style={{
+        position: "absolute",
+        inset: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#000000",
+        color: "#ffffff",
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "5vw",
+      }}
+    >
+      <span style={{ opacity: 0.25 }}>LyneSign</span>
+    </div>
+  );
+}
+
+export interface PlaylistPlayerProps {
+  items: ManifestItem[];
+  /** When false, web pages get no turns. One already on screen finishes its turn. */
+  online: boolean;
+  /** Called each time an item has had its turn on screen. */
+  onShown: (item: ManifestItem, startedAt: Date, seconds: number) => void;
+}
+
+type Turn = {
+  /** Counts up, so that every turn gets elements of its own. */
+  number: number;
+  /** Whose turn it is or was, as it was when the turn began, and its place. */
+  item: ManifestItem | null;
+  index: number;
+  over: boolean;
+  /** Turns in a row that could not be played. */
+  failures: number;
+  /** A whole round failed, and the next one has not started yet. */
+  resting: boolean;
+};
+
+const FIRST_TURN: Turn = {
+  number: 0,
+  item: null,
+  index: 0,
+  over: true,
+  failures: 0,
+  resting: false,
+};
+
+export function PlaylistPlayer({
+  items,
+  online,
+  onShown,
+}: PlaylistPlayerProps): React.JSX.Element {
+  const [turn, setTurn] = React.useState(FIRST_TURN);
+
+  const canShow = (item: ManifestItem) => online || item.kind !== "WEB";
+  const count = items.filter(canShow).length;
+
+  if (turn.over && !turn.resting && count > 0) {
+    const index = nextIndex(items, turn, canShow);
+    setTurn({ ...turn, number: turn.number + 1, item: items[index], index, over: false });
+  }
+
+  React.useEffect(() => {
+    if (!turn.resting) return;
+    const timer = window.setTimeout(
+      () => setTurn((current) => ({ ...current, resting: false })),
+      RETRY_ROUND_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [turn.resting]);
+
+  /** Something can be seen, so the run of failures is over. */
+  const started = React.useCallback(() => {
+    setTurn((current) => (current.failures === 0 ? current : { ...current, failures: 0 }));
+  }, []);
+
+  const finish = (number: number, failed: boolean) => {
+    setTurn((current) => {
+      if (current.number !== number || current.over) return current;
+      const failures = failed ? current.failures + 1 : current.failures;
+      return { ...current, over: true, failures, resting: failed && failures % count === 0 };
+    });
+  };
+
+  const onScreen = turn.over ? null : turn.item;
+  // After a failed round the idle screen stays up until something can be seen.
+  const idle = onScreen === null || (turn.failures > 0 && turn.failures >= count);
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+      {onScreen && (
+        <Slide
+          key={turn.number}
+          item={onScreen}
+          onStarted={started}
+          onDone={(shown) => {
+            finish(turn.number, shown === null);
+            if (shown) onShown(onScreen, shown.startedAt, shown.seconds);
+          }}
+        />
+      )}
+      {idle && <IdleScreen />}
+    </div>
+  );
+}
+
+/** The place of the item after the one that had the last turn. */
+function nextIndex(
+  items: ManifestItem[],
+  { item, index }: Turn,
+  canShow: (item: ManifestItem) => boolean,
+): number {
+  const at = items.findIndex((other) => other.id === item?.id);
+  // An item that has left the list: what followed it has moved into its place.
+  const start = at === -1 ? index : at + 1;
+  for (let step = 0; step < items.length; step++) {
+    const candidate = (start + step) % items.length;
+    if (canShow(items[candidate])) return candidate;
+  }
+  return 0;
+}
+
+/** What a turn put on screen, or null when it could not be played. */
+type Shown = { startedAt: Date; seconds: number } | null;
+
+type SlideProps = {
+  item: ManifestItem;
+  onStarted: () => void;
+  onDone: (shown: Shown) => void;
+};
+
+/** One turn of one item. It calls onDone once. */
+function Slide({ item, onStarted, onDone }: SlideProps) {
+  // Read through a ref, so that a re-render never restarts a timer.
+  const latest = React.useRef(onDone);
+  React.useEffect(() => {
+    latest.current = onDone;
+  });
+  const done = React.useRef(false);
+  const finish = React.useCallback((shown: Shown) => {
+    if (done.current) return;
+    done.current = true;
+    latest.current(shown);
+  }, []);
+
+  const View = item.kind === "VIDEO" ? Clip : Still;
+  return <View item={item} onStarted={onStarted} finish={finish} />;
+}
+
+type ViewProps = {
+  item: ManifestItem;
+  onStarted: () => void;
+  finish: (shown: Shown) => void;
+};
+
+/** A picture or a web page, on screen for its duration. */
+function Still({ item, onStarted, finish }: ViewProps) {
+  const seconds = item.durationSeconds > 0 ? item.durationSeconds : MIN_STILL_SECONDS;
+  // A web page cannot be asked whether it loaded, so its time starts at once.
+  const [startedAt, setStartedAt] = React.useState(() =>
+    item.kind === "WEB" ? new Date() : null,
+  );
+
+  React.useEffect(() => {
+    if (startedAt === null) {
+      const timer = window.setTimeout(() => finish(null), STALL_MS);
+      return () => window.clearTimeout(timer);
+    }
+    onStarted();
+    const timer = window.setTimeout(() => finish({ startedAt, seconds }), seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [startedAt, seconds, onStarted, finish]);
+
+  if (item.kind === "WEB") {
+    return (
+      <iframe
+        src={item.url}
+        title="Web content"
+        sandbox="allow-scripts allow-same-origin"
+        referrerPolicy="no-referrer"
+        style={{ ...FILL, backgroundColor: "#ffffff" }}
+      />
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={item.url}
+      alt=""
+      style={{ ...FILL, objectFit: "contain" }}
+      onLoad={() => setStartedAt((current) => current ?? new Date())}
+      onError={() => finish(null)}
+    />
+  );
+}
+
+/**
+ * A video, played to its end or to the duration set for it, whichever is first.
+ * The server rounds the length it measured, so a duration within a second of the
+ * end means the end.
+ */
+function Clip({ item, onStarted, finish }: ViewProps) {
+  const limit = item.durationSeconds > 0 ? item.durationSeconds : Infinity;
+  const startedAt = React.useRef<Date | null>(null);
+  // Whole seconds of the clip played so far. Read from the video itself, so a
+  // clock that is corrected during playback does not matter.
+  const [reached, setReached] = React.useState(0);
+
+  const begin = () => (startedAt.current ??= new Date());
+  const played = (seconds: number) => finish({ startedAt: begin(), seconds });
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const start = startedAt.current;
+      finish(start && reached > 0 ? { startedAt: start, seconds: reached } : null);
+    }, STALL_MS);
+    return () => window.clearTimeout(timer);
+  }, [reached, finish]);
+
+  return (
+    <video
+      src={item.url}
+      style={{ ...FILL, objectFit: "contain" }}
+      muted
+      playsInline
+      autoPlay
+      onPlaying={() => {
+        begin();
+        onStarted();
+      }}
+      onTimeUpdate={(event) => {
+        const { currentTime: time, duration } = event.currentTarget;
+        const toTheEnd = Math.abs(duration - limit) <= 1;
+        if (time >= limit && !toTheEnd) return played(limit);
+        if (time > 0) begin();
+        setReached((current) => Math.max(current, Math.floor(time)));
+      }}
+      onEnded={(event) => played(Math.round(event.currentTarget.currentTime))}
+      onError={() => finish(null)}
+    />
+  );
+}

@@ -7,12 +7,36 @@ function ymd(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
 }
 
+// Canvas playback is recorded once per image or video frame, so a canvas showing
+// three frames at once counts three. Its count and time headers say so.
+const KINDS = {
+  campaign: {
+    noun: "campaign",
+    countHeader: "Airings",
+    timeHeader: "Duration",
+    href: (id: string) => `/campaigns/${id}`,
+  },
+  schedule: {
+    noun: "schedule",
+    countHeader: "Airings",
+    timeHeader: "Duration",
+    href: () => "/schedule",
+  },
+  canvas: {
+    noun: "canvas",
+    countHeader: "Frame plays",
+    timeHeader: "Frame time",
+    href: (id: string) => `/canvas/${id}`,
+  },
+};
+
 /**
- * Proof-of-play rollup for one grouping (campaigns or schedule rules). Purely
- * presentational: the rows arrive already ordered by airings desc, so there is
- * no client sort. The `kind` prop decides where each name links, built here so
- * no function has to cross the server boundary: campaigns link to their detail
- * page, schedule rules link to the schedule screen.
+ * Proof-of-play rollup for one grouping (campaigns, schedule rules, or
+ * canvases). Purely presentational: the rows arrive already ordered by airings
+ * desc, so there is no client sort. The `kind` prop decides where each name
+ * links, built here so no function has to cross the server boundary: campaigns
+ * and canvases link to their detail page, schedule rules link to the schedule
+ * screen.
  */
 export function ProofOfPlayTable({
   title,
@@ -20,20 +44,18 @@ export function ProofOfPlayTable({
   rows,
 }: {
   title: string;
-  kind: "campaign" | "schedule";
+  kind: keyof typeof KINDS;
   rows: ProofRow[];
 }) {
+  const { noun, countHeader, timeHeader, href } = KINDS[kind];
+
   if (rows.length === 0) {
-    const noun = kind === "campaign" ? "campaign" : "schedule";
     return (
       <p className="text-sm text-body">
         No {noun} playback in this range.
       </p>
     );
   }
-
-  const hrefFor = (row: ProofRow): string =>
-    kind === "campaign" ? `/campaigns/${row.id}` : "/schedule";
 
   return (
     <div className="w-full overflow-x-auto rounded-panel border border-hairline bg-surface">
@@ -47,10 +69,10 @@ export function ProofOfPlayTable({
               Name
             </th>
             <th scope="col" className="px-4 py-2 text-right font-medium">
-              Airings
+              {countHeader}
             </th>
             <th scope="col" className="px-4 py-2 text-right font-medium">
-              Duration
+              {timeHeader}
             </th>
             <th scope="col" className="px-4 py-2 text-right font-medium">
               Screens
@@ -74,7 +96,7 @@ export function ProofOfPlayTable({
             >
               <td className="px-4 py-2">
                 <Link
-                  href={hrefFor(row)}
+                  href={href(row.id)}
                   className="font-medium text-ink transition-colors hover:text-body"
                 >
                   {row.name}

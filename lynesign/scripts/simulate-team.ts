@@ -46,6 +46,7 @@ async function main() {
     if (!existing) {
       await tx.invitation.create({
         data: {
+          organizationId: org.id,
           email: "devon@costasignage.test",
           role: "CONTENT_MANAGER",
           token: randomUUID(),

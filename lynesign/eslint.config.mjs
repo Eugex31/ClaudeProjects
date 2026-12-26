@@ -81,6 +81,8 @@ const eslintConfig = defineConfig([
     // Claude Code's throwaway git worktrees carry their own full copy of the
     // tree; never lint into them.
     ".claude/**",
+    // The built Raspberry Pi player.
+    "player/dist/**",
   ]),
   {
     name: "lynesign/raw-prisma-confinement",

@@ -289,6 +289,10 @@ model Screen {
   deviceTokenHash     String?      @unique
   status              ScreenStatus @default(UNPAIRED)
   lastSeenAt          DateTime?    @db.Timestamptz(3)
+  // What the player last said it was showing: ids only, validated by `nowPlayingSchema`.
+  nowPlaying          Json?
+  nowPlayingAt        DateTime?    @db.Timestamptz(3)
+  lowSpace            Boolean      @default(false)
   canvasId            String?
   playlistId          String?
   pollIntervalSeconds Int          @default(60)
@@ -331,6 +335,7 @@ model Canvas {
   backgroundImage MediaAsset?  @relation("CanvasBackground", fields: [backgroundImageId], references: [id], onDelete: SetNull)
   panels          Panel[]
   screens         Screen[]
+  playbackEvents  PlaybackEvent[]
 
   @@index([organizationId])
   @@index([organizationId, archivedAt])
@@ -853,6 +858,7 @@ model PlaybackEvent {
   source          String
   campaignId      String?
   scheduleRuleId  String?
+  canvasId        String?
   airedAt         DateTime @db.Timestamptz(3)
   durationSeconds Int
   receivedAt      DateTime @default(now()) @db.Timestamptz(3)
@@ -863,12 +869,14 @@ model PlaybackEvent {
   playlist     Playlist?     @relation(fields: [playlistId], references: [id], onDelete: SetNull)
   campaign     Campaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   scheduleRule ScheduleRule? @relation(fields: [scheduleRuleId], references: [id], onDelete: SetNull)
+  canvas       Canvas?       @relation(fields: [canvasId], references: [id], onDelete: SetNull)
 
   @@id([organizationId, id])
   @@index([organizationId, airedAt])
   @@index([organizationId, mediaAssetId, airedAt])
   @@index([organizationId, campaignId, airedAt])
   @@index([organizationId, scheduleRuleId, airedAt])
+  @@index([organizationId, canvasId, airedAt])
   @@index([screenId, airedAt])
   @@index([airedAt])
 }

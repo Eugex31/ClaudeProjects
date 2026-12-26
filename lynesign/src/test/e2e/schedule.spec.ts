@@ -104,7 +104,8 @@ test("register, author a schedule rule from the grid, then get blocked on an ove
     .selectOption({ label: PLAYLIST_NAME });
   await dialog.getByLabel("Tuesday").check();
   await dialog.getByLabel("Start time", { exact: true }).fill("09:00");
-  await dialog.getByLabel("End time", { exact: true }).fill("12:00");
+  // End time is a <select> (it must be able to hold "24:00"), not a time input.
+  await dialog.getByLabel("End time", { exact: true }).selectOption("12:00");
   await dialog.getByRole("button", { name: "Create rule" }).click();
 
   await expect(dialog).toBeHidden();
@@ -148,7 +149,7 @@ test("register, author a schedule rule from the grid, then get blocked on an ove
     .selectOption({ label: PLAYLIST_NAME });
   await overlapDialog.getByLabel("Monday").check();
   await overlapDialog.getByLabel("Start time", { exact: true }).fill("10:00");
-  await overlapDialog.getByLabel("End time", { exact: true }).fill("11:00");
+  await overlapDialog.getByLabel("End time", { exact: true }).selectOption("11:00");
   await overlapDialog.getByRole("button", { name: "Create rule" }).click();
 
   const alert = overlapDialog.getByRole("alert");

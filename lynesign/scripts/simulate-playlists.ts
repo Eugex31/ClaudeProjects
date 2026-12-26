@@ -122,13 +122,13 @@ async function main() {
   if (storefrontScreens.length > 0) {
     await prisma.screen.updateMany({
       where: { id: { in: storefrontScreens.map((s) => s.id) } },
-      data: { playlistId: built.storefrontId },
+      data: { playlistId: built.storefrontId, canvasId: null },
     });
   }
   if (menuScreens.length > 0) {
     await prisma.screen.updateMany({
       where: { id: { in: menuScreens.map((s) => s.id) } },
-      data: { playlistId: built.menuId },
+      data: { playlistId: built.menuId, canvasId: null },
     });
   }
 
