@@ -48,8 +48,12 @@ function Logo() {
 
 function UserMenu({ email }: { email: string }) {
   const initial = email.charAt(0).toUpperCase() || "U";
+  const signOutForm = React.useRef<HTMLFormElement>(null);
   return (
     <DropdownMenu>
+      {/* Outside the menu: choosing an item removes the menu's content at once,
+          and a browser will not submit a form that has left the page. */}
+      <form ref={signOutForm} action={signOutAction} hidden />
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Account menu">
           <span className="flex size-7 items-center justify-center rounded-full bg-navy text-xs font-semibold text-white">
@@ -62,14 +66,10 @@ function UserMenu({ email }: { email: string }) {
           {email}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <form action={signOutAction}>
-          <DropdownMenuItem asChild variant="destructive">
-            <button type="submit" className="w-full">
-              <LogOut className="size-4 shrink-0" aria-hidden />
-              Sign out
-            </button>
-          </DropdownMenuItem>
-        </form>
+        <DropdownMenuItem variant="destructive" onSelect={() => signOutForm.current?.requestSubmit()}>
+          <LogOut className="size-4 shrink-0" aria-hidden />
+          Sign out
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
