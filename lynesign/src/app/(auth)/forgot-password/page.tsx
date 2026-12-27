@@ -25,7 +25,7 @@ function ForgotPasswordForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form method="post" onSubmit={onSubmit} className="space-y-4" noValidate>
       <div>
         <h2 className="text-lg font-semibold text-slate-900">Reset your password</h2>
         <p className="mt-1 text-sm text-slate-600">

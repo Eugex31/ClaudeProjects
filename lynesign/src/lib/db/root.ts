@@ -28,6 +28,15 @@ function createPool(): Pool {
     // Fail loudly rather than hanging forever when the pool is exhausted -- with
     // per-call transactions, exhaustion is the failure mode to watch for.
     connectionTimeoutMillis: 10_000,
+    // `@prisma/adapter-pg` sends timestamps as UTC wall-clock text with no
+    // offset, and reads them back by replacing the offset with +00:00. Both are
+    // only true in a UTC session; on any other zone every instant is stored
+    // shifted, invisibly to this client. Awaited before the connection is handed
+    // out, and set here rather than in the URL so it overrides the server,
+    // database, role and `options` defaults.
+    onConnect: async (client) => {
+      await client.query("SET TIME ZONE 'UTC'");
+    },
   });
 }
 
