@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import { prisma } from "@/lib/db/root";
 import { validateWebUrl } from "@/lib/media/web-url";
 import {
@@ -57,9 +58,13 @@ type RequestUploadResult = { assetId: string; upload: UploadTarget } | { error: 
  * the MIME type, never from anything the caller sent.
  */
 export async function requestUpload(
+  pageOrganizationId: string,
   input: RequestUploadInput,
 ): Promise<RequestUploadResult> {
   const ctx = await requireRole("media.create");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   if (!requestUploadSchema.safeParse(input).success) {
     return { error: "That upload request is not valid." };
@@ -261,9 +266,13 @@ function isUniqueViolation(err: unknown): boolean {
  * name under the same parent throws P2002, which is returned as `{ error }`.
  */
 export async function createFolder(
+  pageOrganizationId: string,
   input: { name: string; parentId?: string },
 ): Promise<{ id?: string; error?: string }> {
   const ctx = await requireRole("media.folder.manage");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   if (!createFolderSchema.safeParse(input).success) {
     return { error: "Enter a folder name." };
@@ -432,9 +441,13 @@ export async function deleteFolder(id: string): Promise<{ error?: string }> {
  * WEB asset is `READY` on creation.
  */
 export async function createWebContent(
+  pageOrganizationId: string,
   input: { name: string; url: string },
 ): Promise<{ id?: string; error?: string }> {
   const ctx = await requireRole("media.create");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   if (!createWebContentSchema.safeParse(input).success) {
     return { error: "Enter a name and URL." };
@@ -547,14 +560,17 @@ export async function deleteAssets(
     data: { archivedAt: new Date() },
   });
 
-  await writeAudit({
-    organizationId: ctx.organizationId,
-    actorType: "USER",
-    actorId: ctx.user.id,
-    action: "media.delete",
-    targetType: "MediaAsset",
-    metadata: { count },
-  });
+  // Ids from a page left open from another organization match nothing here.
+  if (count > 0) {
+    await writeAudit({
+      organizationId: ctx.organizationId,
+      actorType: "USER",
+      actorId: ctx.user.id,
+      action: "media.delete",
+      targetType: "MediaAsset",
+      metadata: { count },
+    });
+  }
 
   revalidatePath("/media");
   return { archived: count };

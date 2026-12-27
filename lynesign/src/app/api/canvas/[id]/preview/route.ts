@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { requireRole } from "@/lib/auth/context";
+import { requireApiRole } from "@/lib/auth/context";
 import { toProblem, NotFoundError } from "@/lib/errors";
 import { buildCanvasManifest } from "@/lib/player/canvas-preview";
 
 /**
  * `GET /api/canvas/[id]/preview` -- the canvas manifest a paired screen would
  * receive from `/api/player/sync`, assembled for the signed-in operator to play
- * in the browser. Gated by `requireRole("canvas.view")`, and the shared
+ * in the browser. Gated by `requireApiRole("canvas.view")`, and the shared
  * `buildCanvasManifest` scopes its read to the caller's active organization, so
  * a canvas id outside that organization reads as absent and this answers 404.
  *
@@ -23,7 +23,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { id } = await context.params;
-    const ctx = await requireRole("canvas.view");
+    const ctx = await requireApiRole("canvas.view");
 
     const manifest = await buildCanvasManifest(ctx.db, id, ctx.organizationId);
     if (manifest == null) {

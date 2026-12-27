@@ -1,5 +1,6 @@
 import type { ScreenStatus } from "@prisma/client";
 
+import { supportActorIds } from "@/lib/audit";
 import { withOrgTransaction } from "@/lib/db/tenant";
 import { getUsageSummary } from "@/lib/plan-limits";
 
@@ -12,7 +13,8 @@ export { formatBytes } from "@/lib/format";
  * Aggregated landing-page data for one organization. Every org-scoped read runs
  * inside a single `withOrgTransaction`, so one dashboard load checks out one
  * pooled connection rather than one per query. `getUsageSummary` is separate: it
- * uses the root client with an explicit `organizationId` filter.
+ * uses the root client with an explicit `organizationId` filter. So is
+ * `supportActorIds`, which needs the actors that transaction read.
  */
 export interface DashboardData {
   screens: { total: number; online: number; offline: number; unpaired: number };
@@ -34,6 +36,8 @@ export interface RecentActivityItem {
   targetType: string;
   targetId: string | null;
   actorId: string | null;
+  /** Done by a super admin who is not a member of this organization. */
+  bySupport: boolean;
   createdAt: Date;
 }
 
@@ -47,7 +51,7 @@ interface DerivableScreen {
  * A screen is ONLINE only when its stored status says so AND it has reported in
  * within three poll intervals. A stale `ONLINE` row is treated as offline.
  */
-function isOnline(screen: DerivableScreen, nowMs: number): boolean {
+export function isScreenOnline(screen: DerivableScreen, nowMs: number): boolean {
   if (screen.status !== "ONLINE") return false;
   if (!screen.lastSeenAt) return false;
   const staleAfterMs = screen.pollIntervalSeconds * 3 * 1000;
@@ -77,13 +81,17 @@ export async function getDashboardData(organizationId: string): Promise<Dashboar
     getUsageSummary(organizationId),
   ]);
   const { screens, locations, members, recent } = tenant;
+  const support = await supportActorIds(
+    organizationId,
+    recent.flatMap((row) => (row.actorType === "USER" && row.actorId ? [row.actorId] : [])),
+  );
 
   const nowMs = Date.now();
   let online = 0;
   let unpaired = 0;
   for (const screen of screens) {
     if (screen.status === "UNPAIRED" || screen.deviceTokenHash == null) unpaired += 1;
-    if (isOnline(screen, nowMs)) online += 1;
+    if (isScreenOnline(screen, nowMs)) online += 1;
   }
   const total = screens.length;
   const offline = total - online;
@@ -100,6 +108,7 @@ export async function getDashboardData(organizationId: string): Promise<Dashboar
       targetType: row.targetType,
       targetId: row.targetId,
       actorId: row.actorId,
+      bySupport: row.actorId !== null && support.has(row.actorId),
       createdAt: row.createdAt,
     })),
     onboarding: {

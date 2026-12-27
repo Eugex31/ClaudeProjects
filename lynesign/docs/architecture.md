@@ -122,9 +122,11 @@ One module, `src/lib/rbac`, is the single gate.
   controls, but never as the enforcement point.
 
 Request context lives in `src/lib/auth/context.ts`: `requireUser`, `requireOrg` and
-`requireRole` resolve the session, validate the active `organizationId` against the user's
-`Membership` rows (a client-supplied org id is never trusted), and return
-`{ user, organizationId, role, db, actor }` where `db` is the tenant-scoped client.
+`requireRole` resolve the session. The last two validate the active `organizationId`
+against the user's `Membership` rows (a client-supplied org id is never trusted) and return
+`{ user, organizationId, role, db, actor, supportVisit }` where `db` is the tenant-scoped
+client. The one exception to membership is a super admin's support visit, which
+`supportVisit` marks: see [Platform admin](#platform-admin).
 
 ## Multi-tenancy
 
@@ -224,7 +226,9 @@ each of which either carries an explicit `organizationId` produced by a validate
 cross-organization. The sanctioned importers, with a reason each, are listed in the doc
 comment at the top of `src/lib/db/root.ts`; in summary they are the Auth.js adapter and
 session code, `lib/auth/context.ts` (the bootstrap membership lookup that decides the
-scope), `lib/plan-limits`, `lib/audit` (its unscoped fallback), `lib/email`, `lib/slug`,
+scope), `lib/access` (one organization's access state), `lib/admin/organizations` (the
+platform admin's reads and writes across organizations, super admins only),
+`lib/plan-limits`, `lib/audit` (its unscoped fallback), `lib/email`, `lib/slug`,
 the `(auth)` server actions, the device-token player auth and routes, the health probe,
 the `(app)` layout / settings / billing / users call sites that pass a validated
 `ctx.organizationId`, the worker jobs, and `scripts/` plus `prisma/` tooling and tests.
@@ -898,6 +902,50 @@ Chromium full screen, and opens it again if it exits.
 **End to end.** `src/test/e2e/player.spec.ts` runs the built program against the app through a
 proxy that it cuts, with the page in a real browser.
 
+## Platform admin
+
+`/admin` lists every organization and lets a super admin (`User.isSuperAdmin`) change its
+plan, make it free, extend its trial, suspend, reactivate and open it. Anyone else signed
+in gets "not found". Design: [`specs/2026-12-27-platform-admin-design.md`](specs/2026-12-27-platform-admin-design.md).
+Before deploying it over existing data, follow the upgrade note in the Deploying section of the
+[README](../README.md#deploying).
+
+**Access states.** `accessState` (`src/lib/access/state.ts`) answers `suspended`
+(`Organization.suspendedAt` is set), `trialEnded` (a `TRIALING` subscription past its
+`trialEndsAt`) or `active`. It is worked out on each request and never stored.
+
+**Free accounts.** `Subscription.freeReason` says why the platform admin gave an account
+its plan at no cost, for example to a non-profit. A value means free and null means paying.
+A free account is on Starter, Growth or Enterprise, `ACTIVE` with no trial end, so it has
+that plan's limits, never ends like a trial and can still be suspended. Free lasts until
+switched off, which leaves the same plan as a paying account. **Future billing must never
+charge a subscription that has a `freeReason`.** The customer's Billing page says free and
+never why. The reason is also kept in the `platform.plan.change` entry's metadata, in the
+organization's own log, so nothing a member sees may show that metadata.
+
+**Where they are enforced.** For an organization that is not `active`:
+
+- `requireOrg` and `requireRole` (pages and server actions) redirect to `/blocked`;
+- `requireApiRole` (preview and media URL routes) throws `AccessBlockedError`, a 403;
+- `GET /api/player/sync` answers `source: "none"`, so its screens show the logo. Pairing,
+  heartbeats and play records carry on.
+
+A super admin is never refused by the web app, so a blocked account can still be opened.
+
+**The support cookie.** Open sets `lynesign_support_org`, an `HttpOnly` cookie that lasts
+for the browser session. `supportOrgId` (`src/lib/auth/context.ts`) honours it only for a
+super admin, checked against the database on each request, and only when the organization
+exists. The request then acts there as `OWNER`, with no membership. Leave, sign out,
+switching organization and opening another account end the visit. Account changes, open and
+leave are written to the organization's `AuditLog`, and its recent activity labels a super
+admin who is not a member as "LyneSign support".
+
+**Tabs left open.** The visit and the active organization are each one cookie for the whole
+browser. A server action that creates a row without naming an existing one of the organization
+takes the organization its page was drawn for (`usePageOrganizationId`) and refuses a mismatch
+(`src/lib/auth/stale-page.ts`). A new action of that kind must do the same. Actions that name
+an existing row already miss it through the tenant client.
+
 ## Environment variables
 
 | Variable | Purpose | Notes |
@@ -1206,6 +1254,5 @@ The open increments, in order:
    offline incidents, and last-seen trends. The proof-of-play increment deliberately left
    this out; the data source (`Screen.lastSeenAt` plus a new history table) is separate
    from `PlaybackEvent`.
-4. **Billing with Stripe, the platform admin console, and notifications.** Turn the
-   read-only billing page into real subscription management, build out the `isSuperAdmin`
-   surface, and add user-facing notifications.
+4. **Billing with Stripe, and notifications.** Turn the read-only billing page into real
+   subscription management and add user-facing notifications.

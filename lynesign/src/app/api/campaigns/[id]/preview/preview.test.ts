@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 import { storage, assetStorageKey } from "@/lib/storage";
 
-// The route is gated by `requireRole("campaign.view")`; point the mocked context
+// The route is gated by `requireApiRole("campaign.view")`; point the mocked context
 // at whichever org the test just built.
 const ctx: {
   user: { id: string; email: string; isSuperAdmin: boolean };
@@ -21,8 +21,7 @@ const ctx: {
 };
 
 vi.mock("@/lib/auth/context", () => ({
-  requireRole: async () => ctx,
-  requireOrg: async () => ctx,
+  requireApiRole: async () => ctx,
 }));
 
 const HEALTH = `${process.env.STORAGE_ENDPOINT ?? "http://localhost:9000"}/minio/health/live`;

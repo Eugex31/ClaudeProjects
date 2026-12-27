@@ -62,7 +62,7 @@ beforeEach(async () => {
 
 async function makeCanvas(over: { name?: string } = {}) {
   const { createCanvas } = await import("@/app/(app)/canvas/actions");
-  const res = await createCanvas({
+  const res = await createCanvas(ctx.organizationId, {
     name: over.name ?? "Lobby",
     width: 1920,
     height: 1080,
@@ -75,7 +75,7 @@ describe("createCanvas", () => {
   it("creates a canvas at revision 1 and audits it", async () => {
     const { createCanvas } = await import("@/app/(app)/canvas/actions");
 
-    const res = await createCanvas({ name: "Lobby", width: 1920, height: 1080 });
+    const res = await createCanvas(ctx.organizationId, { name: "Lobby", width: 1920, height: 1080 });
 
     expect("error" in res).toBe(false);
     if ("error" in res) throw new Error(res.error);
@@ -110,13 +110,13 @@ describe("createCanvas", () => {
     });
     const { createCanvas } = await import("@/app/(app)/canvas/actions");
 
-    const asVideo = await createCanvas({
+    const asVideo = await createCanvas(ctx.organizationId, {
       name: "A",
       width: 1920,
       height: 1080,
       backgroundImageId: video.id,
     });
-    const asPending = await createCanvas({
+    const asPending = await createCanvas(ctx.organizationId, {
       name: "B",
       width: 1920,
       height: 1080,

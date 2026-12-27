@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createCanvas } from "@/app/(app)/canvas/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,6 +35,7 @@ const PRESETS: Array<{ value: Exclude<Preset, "custom">; label: string; width: n
  * there is nothing more to do here.
  */
 export function NewCanvasDialog() {
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [preset, setPreset] = React.useState<Preset>("landscape");
@@ -70,7 +72,7 @@ export function NewCanvasDialog() {
     if (missingRequired || size === null) return;
     setError(null);
     startTransition(async () => {
-      const result = await createCanvas({
+      const result = await createCanvas(organizationId, {
         name: name.trim(),
         width: size.width,
         height: size.height,

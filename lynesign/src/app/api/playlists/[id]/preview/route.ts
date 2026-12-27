@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { requireRole } from "@/lib/auth/context";
+import { requireApiRole } from "@/lib/auth/context";
 import { assemblePlaylistPreview } from "@/lib/player/preview";
 import { toProblem } from "@/lib/errors";
 
 /**
  * `GET /api/playlists/[id]/preview` -- the same manifest a paired screen would
  * receive from `/api/player/sync`, but for the signed-in operator to preview in
- * the browser. Gated by `requireRole("playlist.view")`, and every read goes
+ * the browser. Gated by `requireApiRole("playlist.view")`, and every read goes
  * through the tenant facade, so a playlist id outside the caller's active
  * organization reads as absent.
  *
@@ -22,7 +22,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { id } = await context.params;
-    const ctx = await requireRole("playlist.view");
+    const ctx = await requireApiRole("playlist.view");
     return NextResponse.json(await assemblePlaylistPreview(ctx.db, id));
   } catch (err) {
     const problem = toProblem(err);

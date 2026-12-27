@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddLocation } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
@@ -18,9 +19,13 @@ import { locationSchema } from "@/lib/validation/locations";
  * fails this check even though Postgres foreign keys are exempt from RLS.
  */
 export async function createLocation(
+  pageOrganizationId: string,
   formData: FormData,
 ): Promise<{ error?: string }> {
   const ctx = await requireRole("location.create");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) {

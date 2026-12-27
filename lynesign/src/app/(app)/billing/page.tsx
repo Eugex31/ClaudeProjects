@@ -62,15 +62,19 @@ export default async function BillingPage() {
     );
   }
 
-  const [subscription, usage] = await Promise.all([
-    prisma.subscription.findUnique({
-      where: { organizationId: ctx.organizationId },
-      include: { plan: true },
-    }),
+  const [{ planName, free }, usage] = await Promise.all([
+    prisma.subscription
+      .findUnique({
+        where: { organizationId: ctx.organizationId },
+        select: { freeReason: true, plan: { select: { name: true } } },
+      })
+      // The reason is the platform admin's alone, so only whether there is one goes on.
+      .then((subscription) => ({
+        planName: subscription?.plan.name ?? "Trial",
+        free: Boolean(subscription?.freeReason),
+      })),
     getUsageSummary(ctx.organizationId),
   ]);
-
-  const planName = subscription?.plan.name ?? "Trial";
 
   return (
     <div className="space-y-6">
@@ -85,7 +89,7 @@ export default async function BillingPage() {
           <CardTitle>Current plan</CardTitle>
         </CardHeader>
         <CardContent className="flex items-center justify-between gap-4">
-          <p className="text-lg font-semibold text-ink">{planName}</p>
+          <p className="text-lg font-semibold text-ink">{free ? `${planName}, free` : planName}</p>
           <div className="flex flex-col items-end gap-1">
             <Button variant="outline" size="sm" disabled>
               Manage billing

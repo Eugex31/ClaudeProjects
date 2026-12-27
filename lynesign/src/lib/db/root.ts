@@ -56,8 +56,13 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    credential-session writer work on global `User` / `Session` tables.
  *  - `src/lib/auth/context.ts` -- the bootstrap membership lookup that decides
  *    which organization a request is scoped to; it cannot itself be scoped.
+ *    Also the existence check for a super admin's support visit.
  *  - `src/lib/plan-limits/index.ts` -- counts and plan lookups with an explicit
  *    `organizationId` in every `where`, plus the global `Plan` table.
+ *  - `src/lib/access/index.ts` -- reads one `Organization` and its
+ *    `Subscription`, keyed on an explicit `organizationId`.
+ *  - `src/lib/admin/organizations.ts` -- the platform admin's reads and writes
+ *    across organizations; every export calls `requireSuperAdmin()` first.
  *  - `src/lib/audit/index.ts` -- the unscoped fallback path for audit rows that
  *    have no organization (platform-level events).
  *  - `src/lib/email/index.ts` -- `OutboundEmail` is a global, non-tenant queue.

@@ -6,6 +6,7 @@ import { Globe } from "lucide-react";
 import { toast } from "sonner";
 
 import { createWebContent } from "@/app/(app)/media/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +28,7 @@ import { Label } from "@/components/ui/label";
  */
 export function AddWebContentDialog() {
   const router = useRouter();
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -38,7 +40,7 @@ export function AddWebContentDialog() {
     const url = String(data.get("url") ?? "").trim();
     setError(null);
     startTransition(async () => {
-      const result = await createWebContent({ name, url });
+      const result = await createWebContent(organizationId, { name, url });
       if (result.error) {
         setError(result.error);
         toast.error(result.error);

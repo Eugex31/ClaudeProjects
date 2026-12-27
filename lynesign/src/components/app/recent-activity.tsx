@@ -8,7 +8,8 @@ import type { RecentActivityItem } from "@/lib/dashboard";
 
 /**
  * Last audit entries for the active organization, humanized as
- * "{action} {targetType}" with a relative timestamp.
+ * "{action} {targetType}" with a relative timestamp. An entry by LyneSign support
+ * says so.
  */
 export function RecentActivity({ items }: { items: RecentActivityItem[] }) {
   return (
@@ -30,6 +31,7 @@ export function RecentActivity({ items }: { items: RecentActivityItem[] }) {
             >
               <span className="text-ink">
                 {item.action} {item.targetType}
+                {item.bySupport ? " by LyneSign support" : null}
               </span>
               <time className="shrink-0 text-xs text-body">
                 {formatDistanceToNow(item.createdAt, { addSuffix: true })}

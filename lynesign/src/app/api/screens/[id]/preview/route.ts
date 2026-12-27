@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { requireRole } from "@/lib/auth/context";
+import { requireApiRole } from "@/lib/auth/context";
 import { toProblem, NotFoundError } from "@/lib/errors";
 import { resolveScreenPlayback } from "@/lib/player/resolve-screen-playback";
 
 /**
  * `GET /api/screens/[id]/preview` -- tells the signed-in operator what one
  * screen is playing right now, so the row's "Preview" action can open the
- * matching player with a demo watermark. Gated by `requireRole("screen.view")`
+ * matching player with a demo watermark. Gated by `requireApiRole("screen.view")`
  * and org-scoped through `ctx.db`, so a screen id outside the caller's active
  * organization reads as absent and this answers 404.
  *
@@ -25,7 +25,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { id } = await ctx.params;
-    const auth = await requireRole("screen.view");
+    const auth = await requireApiRole("screen.view");
 
     const screen = await auth.db.screen.findUnique({
       where: { id },

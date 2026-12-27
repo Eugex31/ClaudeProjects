@@ -9,22 +9,51 @@
  * nothing). `requireOrg` bundles the user, the resolved org, its role, a
  * tenant-scoped `db` facade, and the RBAC `actor`. `requireRole` is `requireOrg`
  * plus a permission gate.
+ *
+ * The one exception to membership is a support visit: a super admin who opened a
+ * customer's account carries `lynesign_support_org`, and acts in that
+ * organization as `OWNER`. The cookie means nothing for anyone else.
+ *
+ * All of them refuse a blocked organization (suspended, or trial ended), except
+ * for a super admin. Pages and server actions use `requireOrg` / `requireRole`,
+ * which redirect to `/blocked`. Route handlers use `requireApiRole`, which
+ * throws so `toProblem` can answer 403.
+ *
+ * A super admin with no organization and no visit is sent to `/admin` by the
+ * same two. Anyone else without one gets a `NotFoundError`.
+ *
+ * `requireSuperAdmin` guards the platform admin area, which belongs to no
+ * organization.
  */
 
 import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 import { getServerAuth } from "@/lib/auth/session";
-import { UnauthorizedError, NotFoundError } from "@/lib/errors";
+import { getAccessState } from "@/lib/access";
+import { UnauthorizedError, NotFoundError, AccessBlockedError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac/can";
 import type { Action } from "@/lib/rbac/policy";
 
 export const ACTIVE_ORG_COOKIE = "lynesign_active_org";
+export const SUPPORT_ORG_COOKIE = "lynesign_support_org";
 
 export async function requireUser() {
   const session = await getServerAuth();
   if (!session) throw new UnauthorizedError("Please sign in to continue.");
+  return session.user;
+}
+
+/**
+ * The signed-in platform admin. A signed-out visitor is sent to sign in; anyone
+ * else is told there is nothing here.
+ */
+export async function requireSuperAdmin() {
+  const session = await getServerAuth();
+  if (!session) redirect("/login");
+  if (!session.user.isSuperAdmin) notFound();
   return session.user;
 }
 
@@ -47,20 +76,76 @@ export async function resolveActiveOrg(
   return { organizationId: chosen.organizationId, role: chosen.role };
 }
 
-export async function requireOrg() {
+/** The organizations the user can act in, newest membership first. */
+export async function listActiveOrgs(userId: string): Promise<{ id: string; name: string }[]> {
+  const memberships = await prisma.membership.findMany({
+    where: { userId, status: "ACTIVE" },
+    orderBy: { createdAt: "desc" },
+    include: { organization: true },
+  });
+  return memberships.map((m) => ({ id: m.organization.id, name: m.organization.name }));
+}
+
+/**
+ * The organization a super admin is visiting, or null. The super admin flag comes
+ * from the session, which reads it from the database on every request, and the
+ * organization has to exist. Anyone else gets null whatever their cookies say.
+ */
+export async function supportOrgId(user: { isSuperAdmin: boolean }): Promise<string | null> {
+  if (!user.isSuperAdmin) return null;
+  const id = (await cookies()).get(SUPPORT_ORG_COOKIE)?.value;
+  if (!id) return null;
+  const org = await prisma.organization.findUnique({ where: { id }, select: { id: true } });
+  return org?.id ?? null;
+}
+
+/** The request's context, and whether it must be refused. Enforces nothing. */
+async function loadContext() {
   const user = await requireUser();
-  const { organizationId, role } = await resolveActiveOrg(user.id);
+  const visited = await supportOrgId(user);
+  const { organizationId, role } = visited
+    ? { organizationId: visited, role: "OWNER" as const }
+    : await resolveActiveOrg(user.id);
   const actor: Actor = {
     kind: "user",
     userId: user.id,
     isSuperAdmin: user.isSuperAdmin,
     role,
   };
-  return { user, organizationId, role, db: forOrg(organizationId), actor };
+  const blocked = !user.isSuperAdmin && (await getAccessState(organizationId)) !== "active";
+  const supportVisit = visited !== null;
+  return {
+    ctx: { user, organizationId, role, db: forOrg(organizationId), actor, supportVisit },
+    blocked,
+  };
+}
+
+export async function requireOrg() {
+  let loaded: Awaited<ReturnType<typeof loadContext>>;
+  try {
+    loaded = await loadContext();
+  } catch (err) {
+    // A super admin need not belong to any organization. Redirected here, not in
+    // the layout, because a page and an action meet this on their own.
+    if (err instanceof NotFoundError && (await requireUser()).isSuperAdmin) redirect("/admin");
+    throw err;
+  }
+  if (loaded.blocked) redirect("/blocked");
+  return loaded.ctx;
 }
 
 export async function requireRole(action: Action) {
   const ctx = await requireOrg();
+  assertCan(ctx.actor, action);
+  return ctx;
+}
+
+/** `requireRole` for route handlers: a blocked organization gets an error, not a redirect. */
+export async function requireApiRole(action: Action) {
+  const { ctx, blocked } = await loadContext();
+  if (blocked) {
+    throw new AccessBlockedError("This account is blocked. Contact LyneSign to continue.");
+  }
   assertCan(ctx.actor, action);
   return ctx;
 }

@@ -32,6 +32,11 @@ export class ForbiddenError extends AppError {
   code = "forbidden";
   httpStatus = 403;
 }
+/** The organization is suspended or its trial has ended. */
+export class AccessBlockedError extends AppError {
+  code = "access_blocked";
+  httpStatus = 403;
+}
 export class NotFoundError extends AppError {
   code = "not_found";
   httpStatus = 404;

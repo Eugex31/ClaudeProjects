@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db/root";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import {
   createCredentialsSession,
+  getServerAuth,
   SESSION_COOKIE,
   sessionCookieOptions,
 } from "@/lib/auth/session";
@@ -17,6 +18,7 @@ import { sendMail } from "@/lib/email";
 import { passwordResetEmail } from "@/lib/email/templates";
 import { getPlanForOrg } from "@/lib/plan-limits";
 import { ACTIVE_ORG_COOKIE } from "@/lib/auth/context";
+import { endSupportVisit } from "@/lib/auth/support";
 import { signInSchema, signUpSchema, resetPasswordSchema } from "@/lib/validation/auth";
 import { acceptInviteSchema } from "@/lib/validation/members";
 
@@ -136,6 +138,8 @@ export async function signInWithPassword(
  * so the session cannot be replayed, clears the cookie, and returns to /login.
  */
 export async function signOutAction(): Promise<void> {
+  // Read while the session still exists, to log the end of a support visit.
+  const session = await getServerAuth();
   const jar = await cookies();
   const sessionToken = jar.get(SESSION_COOKIE)?.value;
   if (sessionToken) {
@@ -146,6 +150,8 @@ export async function signOutAction(): Promise<void> {
   // that leaks the last organization id to whoever signs in next, so it goes
   // with the session rather than lingering.
   jar.delete(ACTIVE_ORG_COOKIE);
+  // Signing out ends a support visit.
+  await endSupportVisit(session?.user ?? null);
   redirect("/login");
 }
 

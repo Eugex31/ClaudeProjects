@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { prisma } from "@/lib/db/root";
 
-const cookieStore = { set: vi.fn(), get: vi.fn() };
+const cookieStore = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 const redirectMock = vi.fn(() => { throw new Error("REDIRECT"); });
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 const authUser = { id: "", email: "x", isSuperAdmin: false };
-vi.mock("@/lib/auth/context", () => ({ requireUser: async () => authUser, ACTIVE_ORG_COOKIE: "lynesign_active_org" }));
+vi.mock("@/lib/auth/context", () => ({
+  requireUser: async () => authUser,
+  ACTIVE_ORG_COOKIE: "lynesign_active_org",
+  SUPPORT_ORG_COOKIE: "lynesign_support_org",
+  supportOrgId: async () => null,
+}));
 
 describe("switchOrg", () => {
   beforeEach(() => {

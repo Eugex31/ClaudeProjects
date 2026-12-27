@@ -86,12 +86,13 @@ model User {
 }
 
 model Organization {
-  id         String    @id @default(cuid())
-  name       String
-  slug       String    @unique
-  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
-  archivedAt DateTime? @db.Timestamptz(3)
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  archivedAt  DateTime? @db.Timestamptz(3)
+  suspendedAt DateTime? @db.Timestamptz(3)
 
   memberships           Membership[]
   invitations           Invitation[]
@@ -198,6 +199,8 @@ model Subscription {
   planKey              PlanKey
   status               SubscriptionStatus @default(TRIALING)
   trialEndsAt          DateTime?          @db.Timestamptz(3)
+  /// Why the platform admin made the account free. Null for a paying account.
+  freeReason           String?
   stripeCustomerId     String?
   stripeSubscriptionId String?
   createdAt            DateTime           @default(now()) @db.Timestamptz(3)

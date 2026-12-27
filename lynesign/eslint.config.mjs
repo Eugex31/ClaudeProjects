@@ -25,6 +25,10 @@ const RAW_PRISMA_ALLOWED = [
   "src/lib/auth/context.ts",
   // Explicit `organizationId` in every where, plus the global Plan table.
   "src/lib/plan-limits/index.ts",
+  // Organization and its Subscription, keyed on an explicit `organizationId`.
+  "src/lib/access/index.ts",
+  // Cross-organization by design; every export requires a super admin.
+  "src/lib/admin/organizations.ts",
   // Unscoped fallback for platform-level audit rows with no organization.
   "src/lib/audit/index.ts",
   // OutboundEmail is a global, non-tenant queue.

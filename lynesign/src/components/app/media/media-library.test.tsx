@@ -2,6 +2,7 @@ import { render, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 
 import { MediaLibrary } from "@/components/app/media/media-library";
+import { PageOrganizationProvider } from "@/components/app/page-organization";
 import { requestUpload, finalizeUpload } from "@/app/(app)/media/actions";
 
 const refresh = vi.fn();
@@ -78,22 +79,31 @@ beforeEach(() => {
   putUrl = undefined;
 });
 
-function renderLib(over: Partial<React.ComponentProps<typeof MediaLibrary>> = {}) {
-  return render(
-    <MediaLibrary
-      currentFolderId={null}
-      crumbs={[]}
-      childFolders={[]}
-      assets={[]}
-      allFolders={[]}
-      query={{ q: "", kind: "", sort: "newest", page: 1, hasMore: false }}
-      canCreate
-      canDelete
-      canUpdate
-      canManageFolders
-      {...over}
-    />,
+function library(
+  over: Partial<React.ComponentProps<typeof MediaLibrary>> = {},
+  organizationId = "o1",
+) {
+  return (
+    <PageOrganizationProvider organizationId={organizationId}>
+      <MediaLibrary
+        currentFolderId={null}
+        crumbs={[]}
+        childFolders={[]}
+        assets={[]}
+        allFolders={[]}
+        query={{ q: "", kind: "", sort: "newest", page: 1, hasMore: false }}
+        canCreate
+        canDelete
+        canUpdate
+        canManageFolders
+        {...over}
+      />
+    </PageOrganizationProvider>
   );
+}
+
+function renderLib(over: Partial<React.ComponentProps<typeof MediaLibrary>> = {}) {
+  return render(library(over));
 }
 
 function pickFile(container: HTMLElement, file: File) {
@@ -113,6 +123,28 @@ const okUpload = {
 };
 
 describe("MediaLibrary upload pipeline", () => {
+  it("sends every file of a batch with the organization they were picked for", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(requestUpload).mockImplementation(async () => {
+      await held;
+      return okUpload;
+    });
+    vi.mocked(finalizeUpload).mockResolvedValue({ status: "READY" });
+
+    const { container, rerender } = render(library());
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [photo(), photo(), photo(), photo()] } });
+    // The page is redrawn for another organization while the first files are in flight.
+    rerender(library({}, "o2"));
+    release();
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(vi.mocked(requestUpload).mock.calls.map(([organizationId]) => organizationId)).toEqual(
+      ["o1", "o1", "o1", "o1"],
+    );
+  });
+
   it("runs the happy path: request, PUT with headers, finalize, refresh", async () => {
     vi.mocked(requestUpload).mockResolvedValue(okUpload);
     vi.mocked(finalizeUpload).mockResolvedValue({ status: "READY" });
@@ -122,7 +154,7 @@ describe("MediaLibrary upload pipeline", () => {
 
     await waitFor(() => expect(finalizeUpload).toHaveBeenCalledWith("a1"));
 
-    expect(requestUpload).toHaveBeenCalledWith({
+    expect(requestUpload).toHaveBeenCalledWith("o1", {
       folderId: undefined,
       filename: "photo.png",
       mimeType: "image/png",

@@ -96,3 +96,29 @@ process. Every service connects as `lynesign_app`, the `LOGIN NOSUPERUSER` role 
 row-level security, so this is load-bearing for tenant isolation, not a formality.
 `AUTH_URL` must be the public `https://` origin. In production `db:seed` refuses to create
 the platform super admin unless `SEED_SUPERADMIN_PASSWORD` is set.
+
+### Upgrading to the release with the platform admin area
+
+Ended trials are blocked as soon as this code is live: a blocked account's members see only a
+notice, and its screens clear their saved media on the next sync. That includes a paying
+customer whose `planKey` was edited by hand while `status` stayed `TRIALING`. List the
+affected rows **before** deploying, for example with
+`docker compose exec postgres psql -U lynesign_app -d lynesign`:
+
+```sql
+SELECT o.id, o.name, s."planKey", s."trialEndsAt"
+FROM "Subscription" s
+JOIN "Organization" o ON o.id = s."organizationId"
+WHERE s.status = 'TRIALING' AND s."trialEndsAt" <= now()
+ORDER BY s."trialEndsAt";
+```
+
+Correct every row that should not be blocked, using its `id` from the list:
+
+```sql
+-- A paying customer (check that planKey is the plan they pay for).
+UPDATE "Subscription" SET status = 'ACTIVE', "trialEndsAt" = NULL WHERE "organizationId" = '<id>';
+
+-- A trial that should carry on.
+UPDATE "Subscription" SET "trialEndsAt" = now() + interval '14 days' WHERE "organizationId" = '<id>';
+```

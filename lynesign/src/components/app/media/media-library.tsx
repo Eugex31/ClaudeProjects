@@ -33,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/app/empty-state";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { FolderCrumbs, type Crumb } from "@/components/app/media/folder-crumbs";
 import { MediaCard, type MediaCardAsset } from "@/components/app/media/media-card";
 import { MediaToolbar } from "@/components/app/media/media-toolbar";
@@ -88,6 +89,8 @@ export function MediaLibrary({
   canManageFolders,
 }: MediaLibraryProps) {
   const router = useRouter();
+  // A batch keeps the value it started with, however the page is redrawn meanwhile.
+  const organizationId = usePageOrganizationId();
   const pathname = usePathname();
   const params = useSearchParams();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -142,7 +145,7 @@ export function MediaLibrary({
 
   async function uploadOne(file: File, rowId: string) {
     try {
-      const requested = await requestUpload({
+      const requested = await requestUpload(organizationId, {
         folderId: currentFolderId ?? undefined,
         filename: file.name,
         mimeType: file.type,

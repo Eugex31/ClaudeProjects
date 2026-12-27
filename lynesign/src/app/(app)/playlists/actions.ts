@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import { withOrgTransaction } from "@/lib/db/tenant";
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError } from "@/lib/errors";
@@ -47,9 +48,13 @@ class MutationReject extends Error {
  */
 
 export async function createPlaylist(
+  pageOrganizationId: string,
   input: { name: string; description?: string },
 ): Promise<{ id: string } | { error: string }> {
   const ctx = await requireRole("playlist.create");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   const parsed = createPlaylistSchema.safeParse(input);
   if (!parsed.success) return { error: "Enter a playlist name." };

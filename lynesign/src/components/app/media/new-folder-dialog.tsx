@@ -6,6 +6,7 @@ import { FolderPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createFolder } from "@/app/(app)/media/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,6 +32,7 @@ export interface NewFolderDialogProps {
  */
 export function NewFolderDialog({ parentId }: NewFolderDialogProps) {
   const router = useRouter();
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -40,7 +42,10 @@ export function NewFolderDialog({ parentId }: NewFolderDialogProps) {
     const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
     setError(null);
     startTransition(async () => {
-      const result = await createFolder({ name, parentId: parentId ?? undefined });
+      const result = await createFolder(organizationId, {
+        name,
+        parentId: parentId ?? undefined,
+      });
       if (result.error) {
         setError(result.error);
         toast.error(result.error);

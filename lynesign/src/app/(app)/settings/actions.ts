@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireUser, ACTIVE_ORG_COOKIE } from "@/lib/auth/context";
+import { endSupportVisit } from "@/lib/auth/support";
 import { prisma } from "@/lib/db/root";
 import { writeAudit } from "@/lib/audit";
 
@@ -20,6 +21,9 @@ export async function switchOrg(organizationId: string): Promise<{ error?: strin
   if (!membership) {
     return { error: "You are not a member of that organization." };
   }
+
+  // Choosing one of your own organizations ends a support visit.
+  await endSupportVisit(user);
 
   (await cookies()).set(ACTIVE_ORG_COOKIE, organizationId, {
     httpOnly: true,

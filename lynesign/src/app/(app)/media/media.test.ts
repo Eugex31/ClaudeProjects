@@ -148,7 +148,7 @@ describe("requestUpload", () => {
     const { org, user } = await bind("req-ok");
     const { requestUpload } = await import("@/app/(app)/media/actions");
 
-    const res = await requestUpload({
+    const res = await requestUpload(ctx.organizationId, {
       filename: "Logo.png",
       mimeType: "image/png",
       sizeBytes: 1024,
@@ -171,7 +171,7 @@ describe("requestUpload", () => {
     const { org } = await bind("req-pdf");
     const { requestUpload } = await import("@/app/(app)/media/actions");
 
-    const res = await requestUpload({
+    const res = await requestUpload(ctx.organizationId, {
       filename: "spec.pdf",
       mimeType: "application/pdf",
       sizeBytes: 2048,
@@ -185,7 +185,7 @@ describe("requestUpload", () => {
     const { org } = await bind("req-big");
     const { requestUpload } = await import("@/app/(app)/media/actions");
 
-    const res = await requestUpload({
+    const res = await requestUpload(ctx.organizationId, {
       filename: "huge.png",
       mimeType: "image/png",
       sizeBytes: MEDIA_MAX_BYTES.IMAGE + 1,
@@ -200,7 +200,7 @@ describe("requestUpload", () => {
     storageLimitReached = true;
     const { requestUpload } = await import("@/app/(app)/media/actions");
 
-    const res = await requestUpload({
+    const res = await requestUpload(ctx.organizationId, {
       filename: "photo.png",
       mimeType: "image/png",
       sizeBytes: 4096,
@@ -218,7 +218,7 @@ describe("requestUpload", () => {
     const { org } = await bind("req-badsize");
     const { requestUpload } = await import("@/app/(app)/media/actions");
 
-    const res = await requestUpload({
+    const res = await requestUpload(ctx.organizationId, {
       filename: "photo.png",
       mimeType: "image/png",
       sizeBytes,
@@ -413,7 +413,7 @@ describe("createFolder", () => {
     const { org } = await bind("folder-create");
     const { createFolder } = await import("@/app/(app)/media/actions");
 
-    const res = await createFolder({ name: "Campaigns" });
+    const res = await createFolder(ctx.organizationId, { name: "Campaigns" });
 
     expect("error" in res).toBe(false);
     if ("error" in res) throw new Error(res.error);
@@ -427,7 +427,7 @@ describe("createFolder", () => {
     const { org } = await bind("folder-blank");
     const { createFolder } = await import("@/app/(app)/media/actions");
 
-    const res = await createFolder({ name: "  " });
+    const res = await createFolder(ctx.organizationId, { name: "  " });
 
     expect("error" in res && res.error).toBeTruthy();
     expect(await prisma.mediaFolder.count({ where: { organizationId: org.id } })).toBe(0);
@@ -437,10 +437,10 @@ describe("createFolder", () => {
     await bind("folder-dup");
     const { createFolder } = await import("@/app/(app)/media/actions");
 
-    const parent = await createFolder({ name: "Root" });
+    const parent = await createFolder(ctx.organizationId, { name: "Root" });
     if ("error" in parent) throw new Error(parent.error);
-    await createFolder({ name: "Shared", parentId: parent.id });
-    const res = await createFolder({ name: "Shared", parentId: parent.id });
+    await createFolder(ctx.organizationId, { name: "Shared", parentId: parent.id });
+    const res = await createFolder(ctx.organizationId, { name: "Shared", parentId: parent.id });
 
     expect(res).toEqual({ error: "A folder with that name already exists here." });
   });
@@ -449,8 +449,8 @@ describe("createFolder", () => {
     await bind("folder-dup-root");
     const { createFolder } = await import("@/app/(app)/media/actions");
 
-    await createFolder({ name: "Shared" });
-    const res = await createFolder({ name: "Shared" });
+    await createFolder(ctx.organizationId, { name: "Shared" });
+    const res = await createFolder(ctx.organizationId, { name: "Shared" });
 
     expect(res).toEqual({ error: "A folder with that name already exists here." });
   });
@@ -463,7 +463,7 @@ describe("createFolder", () => {
     await bind("folder-parent");
     const { createFolder } = await import("@/app/(app)/media/actions");
 
-    const res = await createFolder({ name: "Mine", parentId: otherFolder.id });
+    const res = await createFolder(ctx.organizationId, { name: "Mine", parentId: otherFolder.id });
 
     expect(res).toEqual({ error: expect.stringMatching(/organization/i) });
   });
@@ -473,7 +473,7 @@ describe("renameFolder", () => {
   it("renames a folder", async () => {
     await bind("folder-rename");
     const { createFolder, renameFolder } = await import("@/app/(app)/media/actions");
-    const created = await createFolder({ name: "Old" });
+    const created = await createFolder(ctx.organizationId, { name: "Old" });
     if ("error" in created) throw new Error(created.error);
 
     const res = await renameFolder(created.id!, "New");
@@ -486,10 +486,10 @@ describe("renameFolder", () => {
   it("rejects a name that collides with a sibling", async () => {
     await bind("folder-rename-dup");
     const { createFolder, renameFolder } = await import("@/app/(app)/media/actions");
-    const parent = await createFolder({ name: "Root" });
+    const parent = await createFolder(ctx.organizationId, { name: "Root" });
     if ("error" in parent) throw new Error(parent.error);
-    await createFolder({ name: "A", parentId: parent.id });
-    const b = await createFolder({ name: "B", parentId: parent.id });
+    await createFolder(ctx.organizationId, { name: "A", parentId: parent.id });
+    const b = await createFolder(ctx.organizationId, { name: "B", parentId: parent.id });
     if ("error" in b) throw new Error(b.error);
 
     const res = await renameFolder(b.id!, "A");
@@ -500,8 +500,8 @@ describe("renameFolder", () => {
   it("rejects a name that collides with another root folder", async () => {
     await bind("folder-rename-dup-root");
     const { createFolder, renameFolder } = await import("@/app/(app)/media/actions");
-    await createFolder({ name: "A" });
-    const b = await createFolder({ name: "B" });
+    await createFolder(ctx.organizationId, { name: "A" });
+    const b = await createFolder(ctx.organizationId, { name: "B" });
     if ("error" in b) throw new Error(b.error);
 
     const res = await renameFolder(b.id!, "A");
@@ -514,8 +514,8 @@ describe("moveFolder", () => {
   it("reparents a folder", async () => {
     await bind("folder-move");
     const { createFolder, moveFolder } = await import("@/app/(app)/media/actions");
-    const parent = await createFolder({ name: "Parent" });
-    const child = await createFolder({ name: "Child" });
+    const parent = await createFolder(ctx.organizationId, { name: "Parent" });
+    const child = await createFolder(ctx.organizationId, { name: "Child" });
     if ("error" in parent) throw new Error(parent.error);
     if ("error" in child) throw new Error(child.error);
 
@@ -529,9 +529,9 @@ describe("moveFolder", () => {
   it("rejects moving a folder into its own descendant", async () => {
     await bind("folder-move-cycle");
     const { createFolder, moveFolder } = await import("@/app/(app)/media/actions");
-    const a = await createFolder({ name: "A" });
+    const a = await createFolder(ctx.organizationId, { name: "A" });
     if ("error" in a) throw new Error(a.error);
-    const b = await createFolder({ name: "B", parentId: a.id });
+    const b = await createFolder(ctx.organizationId, { name: "B", parentId: a.id });
     if ("error" in b) throw new Error(b.error);
 
     const res = await moveFolder(a.id!, b.id!);
@@ -546,7 +546,7 @@ describe("deleteFolder", () => {
   it("deletes the folder and reparents its assets to null without deleting them", async () => {
     const { org } = await bind("folder-delete");
     const { createFolder, deleteFolder } = await import("@/app/(app)/media/actions");
-    const folder = await createFolder({ name: "Doomed" });
+    const folder = await createFolder(ctx.organizationId, { name: "Doomed" });
     if ("error" in folder) throw new Error(folder.error);
     const { asset } = await seedReadyImage(org.id, { folderId: folder.id });
 
@@ -579,7 +579,7 @@ describe("createWebContent", () => {
     const { org, user } = await bind("web-ok");
     const { createWebContent } = await import("@/app/(app)/media/actions");
 
-    const res = await createWebContent({ name: "Docs", url: "https://example.com/docs" });
+    const res = await createWebContent(ctx.organizationId, { name: "Docs", url: "https://example.com/docs" });
 
     expect("error" in res).toBe(false);
     if ("error" in res) throw new Error(res.error);
@@ -595,7 +595,7 @@ describe("createWebContent", () => {
     const { org } = await bind("web-bad");
     const { createWebContent } = await import("@/app/(app)/media/actions");
 
-    const res = await createWebContent({ name: "Bad", url: "ftp://example.com/x" });
+    const res = await createWebContent(ctx.organizationId, { name: "Bad", url: "ftp://example.com/x" });
 
     expect(res).toEqual({ error: expect.stringMatching(/http/i) });
     expect(await prisma.mediaAsset.count({ where: { organizationId: org.id } })).toBe(0);
@@ -649,6 +649,20 @@ describe("updateAsset", () => {
 });
 
 describe("deleteAssets", () => {
+  it("writes no activity entry when none of the ids is this organization's", async () => {
+    const { org: theirs } = await makeOrgAndUser("del-theirs");
+    const { asset } = await seedReadyImage(theirs.id);
+    const { org } = await bind("del-foreign");
+    const { deleteAssets } = await import("@/app/(app)/media/actions");
+
+    const res = await deleteAssets([asset.id]);
+
+    expect(res).toEqual({ archived: 0 });
+    expect(await prisma.auditLog.count({ where: { organizationId: org.id } })).toBe(0);
+    const row = await prisma.mediaAsset.findUnique({ where: { id: asset.id } });
+    expect(row?.archivedAt).toBeNull();
+  });
+
   it("archives an asset referenced by a Picture without touching the Picture link", async () => {
     const { org } = await bind("del-referenced");
     const { asset } = await seedReadyImage(org.id);

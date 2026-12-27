@@ -1,0 +1,21 @@
+import { requireSuperAdmin } from "@/lib/auth/context";
+import { AppShell } from "@/components/app/app-shell";
+
+/**
+ * Frame for the platform admin area, which belongs to no organization: the app
+ * shell without the organization switcher. The pages' reads and actions guard
+ * themselves; this guard keeps the chrome from anyone else.
+ */
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireSuperAdmin();
+
+  return (
+    <AppShell
+      nav={[{ href: "/admin", label: "Organizations", icon: "dashboard" }]}
+      orgs={[]}
+      user={{ email: user.email }}
+    >
+      {children}
+    </AppShell>
+  );
+}

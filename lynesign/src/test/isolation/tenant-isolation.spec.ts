@@ -45,6 +45,7 @@ const ctx: {
 
 vi.mock("@/lib/auth/context", () => ({
   requireRole: async () => ctx,
+  requireApiRole: async () => ctx,
   requireOrg: async () => ctx,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -521,7 +522,7 @@ describe("tenant isolation for media (direct calls, no browser)", () => {
     const { requestUpload } = await import("@/app/(app)/media/actions");
     let res: { assetId?: string; error?: string };
     try {
-      res = await requestUpload({
+      res = await requestUpload(f.orgAId, {
         folderId: f.bFolderId,
         filename: "x.png",
         mimeType: "image/png",
@@ -733,7 +734,7 @@ describe("tenant isolation for playlists (direct calls, no browser)", () => {
     const f = await setup();
 
     const { createPlaylist, addItems } = await import("@/app/(app)/playlists/actions");
-    const created = await createPlaylist({ name: "A" });
+    const created = await createPlaylist(f.orgAId, { name: "A" });
     if ("error" in created) throw new Error(created.error);
     const aPlaylistId = created.id;
 

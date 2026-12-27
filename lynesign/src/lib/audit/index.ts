@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { withOrgTransaction } from "@/lib/db/tenant";
 
@@ -38,4 +38,29 @@ export async function writeAudit(input: AuditInput): Promise<void> {
   }
 
   await prisma.auditLog.create({ data: { ...entry, organizationId: null } });
+}
+
+/**
+ * The actors an organization knows only as LyneSign support: super admins with
+ * no membership in it. `User` is global, while `Membership` is read under this
+ * organization's RLS context, so a membership elsewhere does not count.
+ */
+export async function supportActorIds(
+  organizationId: string,
+  actorIds: string[],
+): Promise<Set<string>> {
+  if (actorIds.length === 0) return new Set();
+  const rows = await withOrgTransaction(
+    organizationId,
+    (tx) => tx.$queryRaw<{ id: string }[]>`
+      SELECT u."id" FROM "User" u
+      WHERE u."id" IN (${Prisma.join(actorIds)})
+        AND u."isSuperAdmin"
+        AND NOT EXISTS (
+          SELECT 1 FROM "Membership" m
+          WHERE m."userId" = u."id" AND m."organizationId" = ${organizationId}
+        )
+    `,
+  );
+  return new Set(rows.map((row) => row.id));
 }

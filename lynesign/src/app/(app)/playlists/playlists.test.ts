@@ -51,7 +51,7 @@ beforeEach(async () => {
 
 async function makePlaylist(name = "Lobby") {
   const { createPlaylist } = await import("@/app/(app)/playlists/actions");
-  const res = await createPlaylist({ name });
+  const res = await createPlaylist(ctx.organizationId, { name });
   if ("error" in res) throw new Error(res.error);
   return res.id;
 }
@@ -60,7 +60,7 @@ describe("createPlaylist", () => {
   it("creates a playlist at revision 1 with the creator recorded and audits it", async () => {
     const { createPlaylist } = await import("@/app/(app)/playlists/actions");
 
-    const res = await createPlaylist({ name: "Lobby" });
+    const res = await createPlaylist(ctx.organizationId, { name: "Lobby" });
 
     expect("error" in res).toBe(false);
     if ("error" in res) throw new Error(res.error);
@@ -80,7 +80,7 @@ describe("createPlaylist", () => {
   it("rejects a blank name and writes no row", async () => {
     const { createPlaylist } = await import("@/app/(app)/playlists/actions");
 
-    const res = await createPlaylist({ name: "   " });
+    const res = await createPlaylist(ctx.organizationId, { name: "   " });
 
     expect("error" in res && res.error).toBeTruthy();
     expect(await prisma.playlist.count({ where: { organizationId: ctx.organizationId } })).toBe(0);

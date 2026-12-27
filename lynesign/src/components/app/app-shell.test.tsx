@@ -8,6 +8,28 @@ vi.mock("@/app/(auth)/actions", () => ({ signOutAction: vi.fn() }));
 vi.mock("@/components/app/nav-sidebar", () => ({ NavSidebar: () => null }));
 vi.mock("@/components/app/org-switcher", () => ({ OrgSwitcher: () => null }));
 
+describe("the header", () => {
+  it("reads Platform admin without an active organization", () => {
+    const view = render(
+      <AppShell nav={[]} orgs={[]} user={{ email: "a@b.test" }}>
+        page
+      </AppShell>,
+    );
+
+    expect(view.getByText("Platform admin")).toBeDefined();
+  });
+
+  it("does not with one", () => {
+    const view = render(
+      <AppShell nav={[]} orgs={[]} activeOrgId="o1" user={{ email: "a@b.test" }}>
+        page
+      </AppShell>,
+    );
+
+    expect(view.queryByText("Platform admin")).toBeNull();
+  });
+});
+
 describe("the LyneSign logo", () => {
   it("heads the sidebar", () => {
     const view = render(

@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeAll } from "vitest";
 
 import { NewCanvasDialog } from "@/components/app/canvas/new-canvas-dialog";
+import { PageOrganizationProvider } from "@/components/app/page-organization";
 import * as actions from "@/app/(app)/canvas/actions";
 
 vi.mock("@/app/(app)/canvas/actions", () => ({
@@ -23,7 +24,11 @@ beforeAll(() => {
 });
 
 function open() {
-  render(<NewCanvasDialog />);
+  render(
+    <PageOrganizationProvider organizationId="o1">
+      <NewCanvasDialog />
+    </PageOrganizationProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: /new canvas/i }));
 }
 
@@ -38,7 +43,7 @@ describe("NewCanvasDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /create canvas/i }));
 
     await waitFor(() => {
-      expect(actions.createCanvas).toHaveBeenCalledWith({
+      expect(actions.createCanvas).toHaveBeenCalledWith("o1", {
         name: "Lobby Portrait",
         width: 1080,
         height: 1920,
@@ -74,7 +79,7 @@ describe("NewCanvasDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /create canvas/i }));
 
     await waitFor(() => {
-      expect(actions.createCanvas).toHaveBeenCalledWith({
+      expect(actions.createCanvas).toHaveBeenCalledWith("o1", {
         name: "Wall",
         width: 1200,
         height: 800,

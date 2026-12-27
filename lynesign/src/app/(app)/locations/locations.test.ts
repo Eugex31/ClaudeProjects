@@ -30,7 +30,7 @@ describe("createLocation", () => {
     const { createLocation } = await import("@/app/(app)/locations/actions");
     const fd = new FormData();
     fd.set("name", "Downtown Store");
-    const res = await createLocation(fd);
+    const res = await createLocation(ctx.organizationId, fd);
     expect(res.error).toBeUndefined();
     expect(await prisma.location.count({ where: { organizationId: org.id, name: "Downtown Store" } })).toBe(1);
   });
@@ -44,7 +44,7 @@ describe("createLocation", () => {
     const { createLocation } = await import("@/app/(app)/locations/actions");
     const fd = new FormData();
     fd.set("name", "Second");
-    expect((await createLocation(fd)).error).toMatch(/plan allows 1 location/);
+    expect((await createLocation(ctx.organizationId, fd)).error).toMatch(/plan allows 1 location/);
   });
 
   it("rejects a parentId from another organization and creates nothing", async () => {
@@ -63,7 +63,7 @@ describe("createLocation", () => {
     const fd = new FormData();
     fd.set("name", "Child Store");
     fd.set("parentId", foreignParent.id);
-    const res = await createLocation(fd);
+    const res = await createLocation(ctx.organizationId, fd);
 
     expect(res.error).toBeTruthy();
     expect(await prisma.location.count({ where: { organizationId: org.id } })).toBe(0);

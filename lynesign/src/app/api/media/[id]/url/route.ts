@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { requireRole } from "@/lib/auth/context";
+import { requireApiRole } from "@/lib/auth/context";
 import { storage } from "@/lib/storage";
 import { toProblem, NotFoundError } from "@/lib/errors";
 
 /**
  * `GET /api/media/[id]/url` -- a short-lived URL the browser can use to fetch an
- * asset for preview. Gated by `requireRole("media.view")`, and the lookup goes
+ * asset for preview. Gated by `requireApiRole("media.view")`, and the lookup goes
  * through the tenant facade, so an id outside the caller's active organization
  * reads as absent. An archived asset is treated as gone too.
  *
@@ -21,7 +21,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { id } = await context.params;
-    const ctx = await requireRole("media.view");
+    const ctx = await requireApiRole("media.view");
 
     const asset = await ctx.db.mediaAsset.findUnique({ where: { id } });
     if (!asset || asset.archivedAt) {

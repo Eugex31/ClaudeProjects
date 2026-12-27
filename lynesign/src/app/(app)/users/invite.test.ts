@@ -23,7 +23,7 @@ describe("inviteMember", () => {
 
     const { inviteMember } = await import("@/app/(app)/users/actions");
     const fd = new FormData(); fd.set("email", `newbie-${Date.now()}@x.com`); fd.set("role", "MANAGER");
-    const res = await inviteMember(fd);
+    const res = await inviteMember(ctx.organizationId, fd);
     expect(res.ok).toBe(true);
     expect(await prisma.invitation.count({ where: { organizationId: org.id } })).toBe(1);
   });
@@ -41,7 +41,7 @@ describe("inviteMember", () => {
 
     const { inviteMember } = await import("@/app/(app)/users/actions");
     const fd = new FormData(); fd.set("email", member.email); fd.set("role", "MANAGER");
-    const res = await inviteMember(fd);
+    const res = await inviteMember(ctx.organizationId, fd);
     expect(res.error).toBe("That person is already a member of this organization.");
     expect(res.ok).toBeUndefined();
     expect(await prisma.invitation.count({ where: { organizationId: org.id } })).toBe(0);
@@ -62,12 +62,12 @@ describe("inviteMember", () => {
     const { inviteMember } = await import("@/app/(app)/users/actions");
     for (const n of [1, 2]) {
       const fd = new FormData(); fd.set("email", `cap${n}-${stamp}@x.com`); fd.set("role", "VIEWER");
-      expect((await inviteMember(fd)).ok).toBe(true);
+      expect((await inviteMember(ctx.organizationId, fd)).ok).toBe(true);
     }
 
     // 1 member + 2 open invitations = 3 seats, which is the whole plan.
     const fd = new FormData(); fd.set("email", `cap3-${stamp}@x.com`); fd.set("role", "VIEWER");
-    await expect(inviteMember(fd)).rejects.toThrow(/3 team members/);
+    await expect(inviteMember(ctx.organizationId, fd)).rejects.toThrow(/3 team members/);
     expect(await prisma.invitation.count({ where: { organizationId: org.id } })).toBe(2);
   });
 
@@ -83,14 +83,14 @@ describe("inviteMember", () => {
     const invitee = `refresh-${stamp}@x.com`;
     for (const n of [1, 2]) {
       const fd = new FormData(); fd.set("email", n === 1 ? invitee : `other-${stamp}@x.com`); fd.set("role", "VIEWER");
-      expect((await inviteMember(fd)).ok).toBe(true);
+      expect((await inviteMember(ctx.organizationId, fd)).ok).toBe(true);
     }
 
     // The org is now at its ceiling, but re-inviting an existing open invite
     // consumes no new seat, so it must still succeed and rotate the token.
     const before = await prisma.invitation.findFirstOrThrow({ where: { organizationId: org.id, email: invitee } });
     const fd = new FormData(); fd.set("email", invitee); fd.set("role", "MANAGER");
-    expect((await inviteMember(fd)).ok).toBe(true);
+    expect((await inviteMember(ctx.organizationId, fd)).ok).toBe(true);
     const after = await prisma.invitation.findFirstOrThrow({ where: { organizationId: org.id, email: invitee } });
     expect(after.id).toBe(before.id);
     expect(after.token).not.toBe(before.token);

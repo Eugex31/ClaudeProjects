@@ -125,6 +125,22 @@ describe("Display Monkey migration (integration)", () => {
     expect(children.every((c) => c.parentId === roots[0].id)).toBe(true);
   });
 
+  it("ends a trial the organization was on", async () => {
+    const where = { organizationId: first.organizationId };
+    await prisma.subscription.update({
+      where,
+      data: { planKey: "TRIAL", status: "TRIALING", trialEndsAt: new Date() },
+    });
+
+    await runMigration({ fixture: FIXTURE, orgName: "DM Integration Test" });
+
+    await expect(prisma.subscription.findUnique({ where })).resolves.toMatchObject({
+      planKey: "ENTERPRISE",
+      status: "ACTIVE",
+      trialEndsAt: null,
+    });
+  }, 30_000);
+
   it("is idempotent: a second run does not duplicate and stays reconciled", async () => {
     const before = await destCounts(first.organizationId);
     const second = await runMigration({ fixture: FIXTURE, orgName: "DM Integration Test" });

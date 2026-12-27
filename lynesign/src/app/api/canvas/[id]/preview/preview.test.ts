@@ -6,10 +6,10 @@ import { storage, assetStorageKey } from "@/lib/storage";
 import { UnauthorizedError } from "@/lib/errors";
 import type { CanvasManifest } from "@/lib/player/canvas-manifest";
 
-// The route is gated by `requireRole("canvas.view")`. The mock is a spy so a
+// The route is gated by `requireApiRole("canvas.view")`. The mock is a spy so a
 // single test can make it reject to stand in for a missing session; every other
 // test gets the shared `ctx`, pointed at whichever org it just built.
-const { requireRoleMock } = vi.hoisted(() => ({ requireRoleMock: vi.fn() }));
+const { requireApiRoleMock } = vi.hoisted(() => ({ requireApiRoleMock: vi.fn() }));
 
 const ctx: {
   user: { id: string; email: string; isSuperAdmin: boolean };
@@ -26,8 +26,7 @@ const ctx: {
 };
 
 vi.mock("@/lib/auth/context", () => ({
-  requireRole: requireRoleMock,
-  requireOrg: requireRoleMock,
+  requireApiRole: requireApiRoleMock,
 }));
 
 const HEALTH = `${process.env.STORAGE_ENDPOINT ?? "http://localhost:9000"}/minio/health/live`;
@@ -40,8 +39,8 @@ if (!minioLive) {
 const suite = minioLive ? describe : describe.skip;
 
 beforeEach(() => {
-  requireRoleMock.mockReset();
-  requireRoleMock.mockImplementation(async () => ctx);
+  requireApiRoleMock.mockReset();
+  requireApiRoleMock.mockImplementation(async () => ctx);
 });
 
 async function bindOrg(name: string) {
@@ -193,7 +192,7 @@ suite("GET /api/canvas/[id]/preview", () => {
   });
 
   it("401s when there is no session", async () => {
-    requireRoleMock.mockRejectedValueOnce(new UnauthorizedError("You are not signed in."));
+    requireApiRoleMock.mockRejectedValueOnce(new UnauthorizedError("You are not signed in."));
     const res = await call("any-canvas-id");
     expect(res.status).toBe(401);
   });

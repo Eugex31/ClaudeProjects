@@ -79,7 +79,7 @@ export async function runMigration(opts: RunMigrationOptions): Promise<RunMigrat
   await prisma.subscription.upsert({
     where: { organizationId: org.id },
     // ENTERPRISE has null limits, so plan enforcement never blocks the import.
-    update: { planKey: "ENTERPRISE", status: "ACTIVE" },
+    update: { planKey: "ENTERPRISE", status: "ACTIVE", trialEndsAt: null },
     create: { organizationId: org.id, planKey: "ENTERPRISE", status: "ACTIVE" },
   });
 

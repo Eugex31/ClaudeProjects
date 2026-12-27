@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import {
   withOrgTransaction,
   type TenantClient,
@@ -64,14 +65,20 @@ async function isReadyBackgroundImage(db: TenantClient, id: string): Promise<boo
 
 // ---- Canvas ----
 
-export async function createCanvas(input: {
-  name: string;
-  width: number;
-  height: number;
-  backgroundColor?: string;
-  backgroundImageId?: string;
-}): Promise<{ id: string } | { error: string }> {
+export async function createCanvas(
+  pageOrganizationId: string,
+  input: {
+    name: string;
+    width: number;
+    height: number;
+    backgroundColor?: string;
+    backgroundImageId?: string;
+  },
+): Promise<{ id: string } | { error: string }> {
   const ctx = await requireRole("canvas.create");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   const parsed = createCanvasSchema.safeParse(input);
   if (!parsed.success) return { error: "Check the canvas details." };

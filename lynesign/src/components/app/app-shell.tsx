@@ -31,8 +31,11 @@ export interface AppShellUser {
 export interface AppShellProps {
   nav: NavItem[];
   orgs: OrgSwitcherOrg[];
-  activeOrgId: string;
+  /** Omitted in the platform admin area, which belongs to no organization. */
+  activeOrgId?: string;
   user: AppShellUser;
+  /** A notice that stays above the header, such as the support visit one. */
+  banner?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -78,7 +81,7 @@ function UserMenu({ email }: { email: string }) {
  * the account menu. All chrome is client-side; `children` is server-rendered
  * page content passed straight through.
  */
-export function AppShell({ nav, orgs, activeOrgId, user, children }: AppShellProps) {
+export function AppShell({ nav, orgs, activeOrgId, user, banner, children }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   return (
@@ -94,36 +97,43 @@ export function AppShell({ nav, orgs, activeOrgId, user, children }: AppShellPro
       </aside>
 
       <div className="lg:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-hairline bg-surface/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-          <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-            <SheetTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="lg:hidden"
-                aria-label="Open navigation"
-              >
-                <Menu className="size-5" aria-hidden />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-72 p-0">
-              <SheetHeader className="p-0">
-                <SheetTitle className="px-4 pt-4">
-                  <Logo />
-                </SheetTitle>
-              </SheetHeader>
-              <div className="px-3 pb-4">
-                <NavSidebar items={nav} onNavigate={() => setDrawerOpen(false)} />
-              </div>
-            </SheetContent>
-          </Sheet>
+        <div className="sticky top-0 z-20">
+          {banner}
+          <header className="flex h-14 items-center gap-3 border-b border-hairline bg-surface/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+            <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+              <SheetTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="lg:hidden"
+                  aria-label="Open navigation"
+                >
+                  <Menu className="size-5" aria-hidden />
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-72 p-0">
+                <SheetHeader className="p-0">
+                  <SheetTitle className="px-4 pt-4">
+                    <Logo />
+                  </SheetTitle>
+                </SheetHeader>
+                <div className="px-3 pb-4">
+                  <NavSidebar items={nav} onNavigate={() => setDrawerOpen(false)} />
+                </div>
+              </SheetContent>
+            </Sheet>
 
-          <div className="flex flex-1 items-center gap-3">
-            <OrgSwitcher orgs={orgs} activeOrgId={activeOrgId} />
-          </div>
+            <div className="flex flex-1 items-center gap-3">
+              {activeOrgId ? (
+                <OrgSwitcher orgs={orgs} activeOrgId={activeOrgId} />
+              ) : (
+                <span className="text-sm font-medium text-ink">Platform admin</span>
+              )}
+            </div>
 
-          <UserMenu email={user.email} />
-        </header>
+            <UserMenu email={user.email} />
+          </header>
+        </div>
 
         <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
           {children}

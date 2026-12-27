@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Role } from "@prisma/client";
 
 import { inviteMember } from "@/app/(app)/users/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { ASSIGNABLE_ROLES } from "@/lib/rbac/roles";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +38,7 @@ const SELECT_CLASS =
  * and as a toast, and a success closes the dialog and lets the page revalidate.
  */
 export function InviteMemberDialog() {
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -46,7 +48,7 @@ export function InviteMemberDialog() {
     const formData = new FormData(event.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await inviteMember(formData);
+      const result = await inviteMember(organizationId, formData);
       if (result?.error) {
         setError(result.error);
         toast.error(result.error);

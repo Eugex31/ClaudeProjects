@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createLocation } from "@/app/(app)/locations/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,6 +41,7 @@ export function LocationForm({
   triggerLabel = "Add location",
   triggerVariant = "default",
 }: LocationFormProps) {
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -49,7 +51,7 @@ export function LocationForm({
     const formData = new FormData(event.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await createLocation(formData);
+      const result = await createLocation(organizationId, formData);
       if (result?.error) {
         setError(result.error);
         toast.error(result.error);

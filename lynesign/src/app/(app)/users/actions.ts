@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddUser } from "@/lib/plan-limits";
 import { queueMail, invitationEmail } from "@/lib/email";
 import { writeAudit } from "@/lib/audit";
@@ -27,9 +28,13 @@ const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * which are global tables with no `organizationId`, use the root client.
  */
 export async function inviteMember(
+  pageOrganizationId: string,
   formData: FormData,
 ): Promise<{ error?: string; ok?: true }> {
   const ctx = await requireRole("member.invite");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
 
   const parsed = inviteSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {

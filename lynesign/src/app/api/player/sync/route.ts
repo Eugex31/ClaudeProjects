@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { getAccessState } from "@/lib/access";
 import { prisma } from "@/lib/db/root";
-import { resolveScreenPlayback } from "@/lib/player/resolve-screen-playback";
+import {
+  resolveScreenPlayback,
+  type ResolvedPlayback,
+} from "@/lib/player/resolve-screen-playback";
 import { authenticateDevice } from "@/lib/player/device-auth";
 import { assembleManifest } from "@/lib/player/manifest";
 import { storage } from "@/lib/storage";
@@ -16,6 +20,8 @@ const DOWNLOAD_URL_TTL_SECONDS = 3600;
  * The screen is resolved from its bearer token, then an explicit `screen` actor
  * is checked against `player.sync` -- so if a future action is ever routed
  * through a screen actor, it is denied unless it is on the screen allow-list.
+ * A screen whose organization is suspended or past its trial resolves to
+ * "none", so no content is loaded or signed for it.
  *
  * Before the base playlist is loaded, active campaigns targeting the screen or
  * its location are resolved: the highest-priority one in its window wins and its
@@ -58,7 +64,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
       const now = new Date();
 
-      const resolved = await resolveScreenPlayback(prisma, screen, now, log);
+      // A blocked organization's screens get no content.
+      const resolved: ResolvedPlayback =
+        (await getAccessState(screen.organizationId, now)) === "active"
+          ? await resolveScreenPlayback(prisma, screen, now, log)
+          : { source: "none" };
 
       // Canvas tier. The resolver has already built and vetted the manifest, so
       // a canvas hit is served straight back with every other source key null.

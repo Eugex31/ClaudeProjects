@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createPlaylist } from "@/app/(app)/playlists/actions";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
  */
 export function NewPlaylistDialog() {
   const router = useRouter();
+  const organizationId = usePageOrganizationId();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -46,7 +48,7 @@ export function NewPlaylistDialog() {
     const trimmedDescription = description.trim();
     setError(null);
     startTransition(async () => {
-      const result = await createPlaylist({
+      const result = await createPlaylist(organizationId, {
         name: trimmedName,
         description: trimmedDescription || undefined,
       });
