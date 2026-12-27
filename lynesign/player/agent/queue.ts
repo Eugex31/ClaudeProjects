@@ -14,6 +14,9 @@ import { createLock, readText, writeDurably } from "./store";
  */
 export type SendOutcome = "sent" | "retry" | "drop";
 
+/** A record on the card. `clock` places it on the monotonic clock of the run that made it. */
+export type QueuedEvent = AiredEvent & { clock?: { run: string; at: number } };
+
 // Matches the server's ingest window (INGEST_LOOKBACK_DAYS).
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SEGMENT_NAME = /^(\d+)\.jsonl$/;
@@ -67,7 +70,7 @@ export function createQueue(dir: string, opts: { segmentSize?: number } = {}) {
   }
 
   return {
-    add(event: AiredEvent): Promise<void> {
+    add(event: QueuedEvent): Promise<void> {
       return exclusive(async () => {
         if (current === null || current.count >= segmentSize) {
           await mkdir(dir, { recursive: true });
@@ -89,10 +92,12 @@ export function createQueue(dir: string, opts: { segmentSize?: number } = {}) {
      * Sends the oldest batches first and stops at the first "retry". A segment
      * that cannot be read is left in place and passed over, so it cannot hold
      * back newer records, and the first such error is thrown at the end.
+     * `restamp` turns a record into what is sent, before its age is judged.
      */
     async flush(
       send: (batch: AiredEvent[]) => Promise<SendOutcome>,
       now: Date,
+      restamp: (record: QueuedEvent) => AiredEvent = (record) => record,
     ): Promise<void> {
       const cutoff = now.getTime() - MAX_AGE_MS;
       const readErrors: unknown[] = [];
@@ -111,9 +116,9 @@ export function createQueue(dir: string, opts: { segmentSize?: number } = {}) {
           continue;
         }
 
-        const batch = parseLines(text ?? "").filter(
-          (event) => Date.parse(event.airedAt) >= cutoff,
-        );
+        const batch = parseLines(text ?? "")
+          .map(restamp)
+          .filter((event) => Date.parse(event.airedAt) >= cutoff);
         if (batch.length > 0 && (await send(batch)) === "retry") break;
         await rm(pathOf(id), { force: true });
       }
@@ -131,11 +136,11 @@ export function createQueue(dir: string, opts: { segmentSize?: number } = {}) {
 }
 
 /** Parses the records and skips blank, half written or damaged lines. */
-function parseLines(text: string): AiredEvent[] {
+function parseLines(text: string): QueuedEvent[] {
   return text.split("\n").flatMap((line) => {
     try {
       const value: unknown = JSON.parse(line);
-      return typeof value === "object" && value !== null ? [value as AiredEvent] : [];
+      return typeof value === "object" && value !== null ? [value as QueuedEvent] : [];
     } catch {
       return [];
     }

@@ -1104,6 +1104,78 @@ describe("reporting", () => {
     ]);
   });
 
+  /** A check-in answer that says what time the server has, as every real one does. */
+  const answeredAt = (time: string) => async () =>
+    Response.json({ ok: true }, { headers: { date: new Date(time).toUTCString() } });
+
+  // A Pi 4 has no clock battery: it starts with an old time until the network gives the right one.
+  it("times a record by the server's clock when the Pi's clock is behind", async () => {
+    const { agent, server } = await startPaired();
+    server.serve(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+
+    // Ten seconds on screen, over at 20 s. The Pi thought it was 11:55.
+    server.uptime = 20_000;
+    await agent.aired({
+      ...report(ready(agent).contentKey),
+      startedAt: "2026-12-26T11:55:00.000Z",
+    });
+    // Sent at 100 s, 90 s after it began, when the server says 12:05:00.
+    server.uptime = 100_000;
+    server.heartbeat = answeredAt("2026-12-26T12:05:00.000Z");
+    await agent.heartbeatOnce();
+
+    await vi.waitFor(() => expect(server.batches).toHaveLength(1));
+    expect(server.batches[0]).toEqual([
+      {
+        id: expect.any(String),
+        screenId: SCREEN,
+        source: "playlist",
+        campaignId: null,
+        playlistId: PLAYLIST,
+        scheduleRuleId: null,
+        canvasId: null,
+        mediaAssetId: IMG1,
+        airedAt: "2026-12-26T12:03:30.000Z",
+        durationSeconds: 10,
+      },
+    ]);
+  });
+
+  it("keeps a record stamped months behind, once the server gives the time", async () => {
+    const { agent, server } = await startPaired();
+    server.serve(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+
+    server.uptime = 10_000;
+    await agent.aired({ ...report(ready(agent).contentKey), startedAt: "2026-09-01T00:00:00.000Z" });
+    server.heartbeat = answeredAt("2026-12-26T12:00:00.000Z");
+    await agent.heartbeatOnce();
+
+    await vi.waitFor(() => expect(server.batches).toHaveLength(1));
+    expect(server.batches[0]).toMatchObject([{ airedAt: "2026-12-26T11:59:50.000Z" }]);
+  });
+
+  it("leaves the time of a record made before the program restarted", async () => {
+    const { agent, server, start } = await startPaired();
+    server.serve(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+    await agent.aired(report(ready(agent).contentKey));
+
+    // The monotonic clock starts again, so it says nothing about the old record.
+    server.uptime = 0;
+    server.heartbeat = answeredAt("2026-12-26T18:00:00.000Z");
+    const again = start().agent;
+    await again.load();
+    await again.heartbeatOnce();
+
+    await vi.waitFor(() => expect(server.batches).toHaveLength(1));
+    expect(server.batches[0]).toEqual([
+      expect.objectContaining({ airedAt: "2026-12-26T11:59:50.000Z" }),
+    ]);
+    expect(server.batches[0][0]).not.toHaveProperty("clock");
+  });
+
   it("attributes a late report to the content that played it", async () => {
     const { agent, server } = await startPaired();
     server.serve(playing([image(IMG1)], { source: "campaign", campaign: { id: CAMPAIGN } }));

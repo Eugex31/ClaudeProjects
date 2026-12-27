@@ -9,7 +9,8 @@ import type { AiredEvent, SyncResponse } from "../shared/protocol";
 export type HeartbeatBody = Heartbeat;
 
 export type ServerResult<T> =
-  | { kind: "ok"; data: T }
+  /** serverTime is the server's clock when it answered, in milliseconds since 1970. */
+  | { kind: "ok"; data: T; serverTime?: number }
   | { kind: "unpaired" }
   | { kind: "rejected"; status: number }
   | { kind: "unreachable" };
@@ -37,6 +38,7 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
     if (opts.body !== undefined) headers["content-type"] = "application/json";
 
     let status: number;
+    let date: string | null;
     let body: unknown;
     try {
       const res = await fetchImpl(`${base}/api/player/${path}`, {
@@ -46,13 +48,17 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       status = res.status;
+      date = res.headers.get("date");
       body = await res.json();
     } catch {
       // The error is not passed on: it can quote the authorization header.
       return { kind: "unreachable" };
     }
 
-    if (status >= 200 && status < 300 && isExpected(body)) return { kind: "ok", data: body };
+    if (status >= 200 && status < 300 && isExpected(body)) {
+      const time = Date.parse(date ?? "");
+      return { kind: "ok", data: body, serverTime: Number.isNaN(time) ? undefined : time };
+    }
     if (status === 401 && isRecord(body) && body.type === "unauthorized") {
       return { kind: "unpaired" };
     }

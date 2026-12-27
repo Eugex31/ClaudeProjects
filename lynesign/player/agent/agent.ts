@@ -9,10 +9,10 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { AiredReport, PlayerState, Showing } from "../shared/protocol";
+import type { AiredEvent, AiredReport, PlayerState, Showing } from "../shared/protocol";
 import { contentOf, mapFiles, type Content } from "./content";
 import type { createMediaCache } from "./media";
-import type { createQueue, SendOutcome } from "./queue";
+import type { createQueue, QueuedEvent, SendOutcome } from "./queue";
 import {
   createServerClient,
   isPairResponse,
@@ -98,6 +98,19 @@ export function createAgent(deps: {
   // The start counts as a poll, so that a page is not called dead before it could ask again.
   let page: { showing: Showing; polledAt: number } = { showing: "idle", polledAt: deps.uptime() };
 
+  // A Pi 4 has no clock battery, so its own clock can be far behind until the
+  // network sets it. A record is therefore timed when it is sent: the server's
+  // time, less how long ago on the monotonic clock it went on screen. That clock
+  // starts again with the program, so only records of this run can be placed.
+  const run = randomUUID();
+  let serverClock: { time: number; at: number } | null = null;
+
+  function restamp({ clock, ...event }: QueuedEvent): AiredEvent {
+    if (clock?.run !== run || serverClock === null) return event;
+    const airedAt = serverClock.time - (serverClock.at - clock.at);
+    return { ...event, airedAt: new Date(airedAt).toISOString() };
+  }
+
   function openSession(device: PairResponse, active: Content, online: boolean): Session {
     return {
       client: createServerClient(serverUrl, deps.fetch),
@@ -164,6 +177,9 @@ export function createAgent(deps: {
     const number = ++s.checkIns;
     const result = await request();
     if (session !== s) return result;
+    if (result.kind === "ok" && result.serverTime !== undefined) {
+      serverClock = { time: result.serverTime, at: deps.uptime() };
+    }
     if (result.kind !== "unreachable") {
       s.failedAt = null;
       setOnline(s, true);
@@ -325,7 +341,7 @@ export function createAgent(deps: {
             `with ${batch.length} play record${batch.length === 1 ? "" : "s"}.`,
         );
         return "drop";
-      }, deps.now()),
+      }, deps.now(), restamp),
     );
     flushing = false;
   }
@@ -459,6 +475,8 @@ export function createAgent(deps: {
         mediaAssetId,
         airedAt: airedAt.toISOString(),
         durationSeconds,
+        // The report arrives as the turn ends, so it began this long before now.
+        clock: { run, at: deps.uptime() - report.durationSeconds * 1000 },
       });
     },
   };

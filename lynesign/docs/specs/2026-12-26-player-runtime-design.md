@@ -88,8 +88,10 @@ renderer as the dashboard preview.
 - One build supports both the Raspberry Pi 4 and the Raspberry Pi 5.
 - A Pi 4 has no battery clock, so after an offline reboot its time is wrong until the
   internet returns. Recommended hardware: a Pi 5 with the clock battery, or a Pi 4 with a
-  clock add-on. Without one, records made before the time is corrected carry wrong times,
-  and clocks on screen are wrong.
+  clock add-on. Without one, clocks on screen are wrong until the time is corrected.
+- A play record is timed when it is sent: the server's time, less how long ago on the Pi's
+  monotonic clock the item went on screen. A record still unsent when the program restarts
+  keeps the Pi's own time.
 
 ### Reporting
 - Each check-in says what is on screen. The Screens page shows it, labelled as last

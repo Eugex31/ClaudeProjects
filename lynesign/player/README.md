@@ -11,8 +11,9 @@ One build runs on the Raspberry Pi 4 and the Raspberry Pi 5.
 - **Raspberry Pi 4 (for example the Model B):** works with the same build and the same steps.
   It has no clock battery. After a restart with no internet, its clock runs from a time saved
   before the power went off, so it is behind by at least as long as the power was off. Until
-  it reaches the internet, play records carry those wrong times and clocks on screen are
-  wrong. A clock add-on fixes this.
+  it reaches the internet, clocks on screen are wrong. Play records are timed by the server's
+  clock when they are sent, so they come out right, except for records still unsent when the
+  player is restarted again: those keep the Pi's own time. A clock add-on fixes both.
 - A memory card with the current **Raspberry Pi OS with desktop**, the power supply for your
   model, and Wi-Fi or a network cable.
 - **TV cable:** plug it into the micro HDMI port marked **HDMI0**.
