@@ -98,7 +98,11 @@ while [ -z "${LABWC_PID:-}" ] || kill -0 "$LABWC_PID" 2>/dev/null; do
   # A browser opened before the player answers would stay on its error page.
   until curl -fs -o /dev/null --max-time 5 "$URL/state"; do sleep 1; done
   rm -rf "$PROFILE"
+  # Video is decoded by the processor. The Pi 4's decoder driver can crash when
+  # a video is stopped, and then no video plays until the Pi restarts:
+  # https://github.com/raspberrypi/linux/issues/7787
   "$BROWSER" --kiosk --autoplay-policy=no-user-gesture-required --noerrdialogs \
+    --disable-accelerated-video-decode \
     --disable-infobars --no-first-run --incognito --password-store=basic \
     --user-data-dir="$PROFILE" "$URL" &
   browser=$!

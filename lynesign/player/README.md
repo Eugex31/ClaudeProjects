@@ -84,7 +84,10 @@ the fit set on each of its frames.
 
 ## Video and time zones
 
-- **Video:** H.264 MP4 at 1080p is the safe choice on both the Pi 4 and the Pi 5.
+- **Video:** H.264 MP4 at 1080p is the safe choice on both the Pi 4 and the Pi 5. The player
+  decodes it with the processor, not the Pi 4's video decoder, whose Linux driver can crash
+  ([raspberrypi/linux#7787](https://github.com/raspberrypi/linux/issues/7787)). Try hardware
+  decoding again only once that is fixed.
 - **Schedules** follow the time zone set on the screen's location in the dashboard
   (**Locations**), which is UTC unless you change it. The Pi's clock zone has no effect on them.
 - **Clocks on a canvas** show the time zone set on the clock. With none set, they show the
