@@ -35,6 +35,14 @@ export const invitationEmail = (orgName: string, url: string): string =>
       `<p style="color:${MUTED};font-size:13px">This link expires in 7 days.</p>`,
   );
 
+export const teamInvitationEmail = (roleLabel: string, url: string): string =>
+  wrap(
+    "You have been invited to LyneSign",
+    `<p>You have been invited to join the LyneSign team as ${escapeHtml(roleLabel)}.</p>` +
+      `<p><a href="${escapeHtml(url)}" style="color:${BRAND_INK}">Accept the invitation</a></p>` +
+      `<p style="color:${MUTED};font-size:13px">This link expires in 7 days.</p>`,
+  );
+
 export const magicLinkEmail = (url: string): string =>
   wrap(
     "Sign in to LyneSign",

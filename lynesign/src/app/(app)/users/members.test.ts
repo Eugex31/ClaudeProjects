@@ -4,16 +4,16 @@ import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 
 const ctx: {
-  user: { id: string; email: string; isSuperAdmin: boolean };
+  user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: Role;
-  actor: { kind: "user"; userId: string; isSuperAdmin: boolean; role: Role };
+  actor: { kind: "user"; userId: string; role: Role };
   db: ReturnType<typeof forOrg>;
 } = {
-  user: { id: "", email: "", isSuperAdmin: false },
+  user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "OWNER",
-  actor: { kind: "user", userId: "", isSuperAdmin: false, role: "OWNER" },
+  actor: { kind: "user", userId: "", role: "OWNER" },
   db: {} as never,
 };
 
@@ -33,10 +33,10 @@ async function seedOrg(prefix: string) {
   const ownerMembership = await prisma.membership.create({
     data: { userId: owner.id, organizationId: org.id, role: "OWNER" },
   });
-  ctx.user = { id: owner.id, email: owner.email, isSuperAdmin: false };
+  ctx.user = { id: owner.id, email: owner.email, platformRole: null };
   ctx.organizationId = org.id;
   ctx.role = "OWNER";
-  ctx.actor = { kind: "user", userId: owner.id, isSuperAdmin: false, role: "OWNER" };
+  ctx.actor = { kind: "user", userId: owner.id, role: "OWNER" };
   ctx.db = forOrg(org.id);
   return { owner, org, ownerMembership };
 }
@@ -62,9 +62,9 @@ describe("member management", () => {
   it("will not let a non-owner actor grant the owner role", async () => {
     const { org } = await seedOrg("noescalate");
     const { membership } = await addMember(org.id, "VIEWER");
-    // Caller is an ADMIN, not an OWNER and not a super admin.
+    // Caller is an ADMIN, not an OWNER.
     ctx.role = "ADMIN";
-    ctx.actor = { kind: "user", userId: ctx.user.id, isSuperAdmin: false, role: "ADMIN" };
+    ctx.actor = { kind: "user", userId: ctx.user.id, role: "ADMIN" };
 
     const { updateMemberRole } = await import("@/app/(app)/users/actions");
     const res = await updateMemberRole(membership.id, "OWNER");

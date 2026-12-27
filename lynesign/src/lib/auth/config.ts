@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import type { User } from "@prisma/client";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db/root";
 
@@ -23,13 +24,24 @@ export const authConfig: NextAuthConfig = {
   pages: { signIn: "/login" },
   providers: [],
   callbacks: {
+    // What this returns is what `/api/auth/session` sends to the browser, and what
+    // it is given holds the whole `Session` and `User` rows, token and password
+    // hash included. So it builds a new object, naming each field.
     async session({ session, user }) {
-      if (session.user) {
-        session.user.id = user.id;
-        session.user.isSuperAdmin =
-          (user as { isSuperAdmin?: boolean }).isSuperAdmin ?? false;
-      }
-      return session;
+      const row = user as Partial<Pick<User, "platformRole" | "platformRemovedAt">>;
+      // A removed team member is signed out, however their session was made.
+      // `user` has to be named to be emptied: next-auth's `auth()` puts the whole
+      // `User` row there first and lays this result over it.
+      if (row.platformRemovedAt) return { expires: session.expires, user: undefined };
+      return {
+        expires: session.expires,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          platformRole: row.platformRole ?? null,
+        },
+      };
     },
   },
 };

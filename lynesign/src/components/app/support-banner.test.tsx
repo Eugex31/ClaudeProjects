@@ -1,7 +1,7 @@
 /**
  * The visit is one cookie for the whole browser, so a tab left on one customer
  * would save into whichever was opened last. The banner reloads such a tab, and
- * a super admin's tab with no banner is reloaded once a visit starts.
+ * a platform admin's tab with no banner is reloaded once a visit starts.
  */
 
 import { act, render } from "@testing-library/react";
@@ -30,7 +30,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const draw = () => render(<SupportBanner organizationId="o1" organizationName="Acme" />);
+const draw = () =>
+  render(<SupportBanner organizationId="o1" organizationName="Acme" roleLabel="Manager" />);
 
 async function fire(target: EventTarget, type: string) {
   await act(async () => {
@@ -76,7 +77,7 @@ describe.each([
 describe.each([
   ["the window regains focus", focus],
   ["the tab becomes visible", visibilityChange],
-])("a super admin's page with no visit, when %s", (_label, comeBack) => {
+])("a platform admin's page with no visit, when %s", (_label, comeBack) => {
   it("is left alone while there is still none", async () => {
     visitedMock.mockResolvedValue(null);
     render(<SupportVisitWatch />);
@@ -95,6 +96,10 @@ describe.each([
 
     expect(reload).toHaveBeenCalled();
   });
+});
+
+it("names the role in use", () => {
+  expect(draw().getByText("You are in Acme as LyneSign Manager.")).toBeDefined();
 });
 
 describe("the support visit check", () => {

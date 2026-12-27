@@ -9,7 +9,7 @@ import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddUser } from "@/lib/plan-limits";
 import { queueMail, invitationEmail } from "@/lib/email";
 import { writeAudit } from "@/lib/audit";
-import { inviteSchema } from "@/lib/validation/members";
+import { inviteSchema, TEAM_EMAIL_REFUSED } from "@/lib/validation/members";
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -21,7 +21,8 @@ const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * to a member is reported as a returned error, never thrown. A still-open
  * invitation for the same (org, email) is refreshed in place rather than
  * duplicated; otherwise a new one is created. The token is a random UUID, so the
- * accept URL cannot be guessed or enumerated.
+ * accept URL cannot be guessed or enumerated. The email of someone on LyneSign's
+ * own team, present or removed, is refused.
  *
  * Every `Invitation` and `Membership` read and write goes through `ctx.db`, the
  * tenant facade, so both guard layers apply. Only `User` and `Organization`,
@@ -46,6 +47,7 @@ export async function inviteMember(
   const { role } = parsed.data;
 
   const existingUser = await prisma.user.findUnique({ where: { email } });
+  if (existingUser?.platformRole) return { error: TEAM_EMAIL_REFUSED };
   if (existingUser) {
     const membership = await ctx.db.membership.findFirst({
       where: { userId: existingUser.id },
@@ -114,9 +116,9 @@ export async function inviteMember(
  *
  * The target is loaded through the tenant facade, so a `membershipId` from
  * another organization resolves to `null` and is reported as "not found" rather
- * than touched. Two invariants are enforced before the write: only an owner (or
- * a super admin) may hand out the `OWNER` role, and the organization's last
- * remaining owner cannot be demoted. Gated by `requireRole("member.updateRole")`
+ * than touched. Two invariants are enforced before the write: only an owner may
+ * hand out the `OWNER` role, and the organization's last remaining owner cannot
+ * be demoted. Gated by `requireRole("member.updateRole")`
  * and audited afterwards.
  */
 export async function updateMemberRole(
@@ -130,7 +132,7 @@ export async function updateMemberRole(
     return { error: "That member was not found." };
   }
 
-  const actorIsOwner = ctx.role === "OWNER" || ctx.user.isSuperAdmin;
+  const actorIsOwner = ctx.role === "OWNER";
   if (role === "OWNER" && !actorIsOwner) {
     return { error: "Only an owner can grant the owner role." };
   }

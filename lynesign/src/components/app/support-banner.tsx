@@ -35,7 +35,7 @@ function useReloadOnAnotherVisit(organizationId: string | null) {
 }
 
 /**
- * For a super admin's pages with no banner: a tab left on their own organization
+ * For a platform admin's pages with no banner: a tab left on their own organization
  * would act in a customer's account once a visit is opened elsewhere.
  */
 export function SupportVisitWatch() {
@@ -47,15 +47,18 @@ export function SupportVisitWatch() {
 export function SupportBanner({
   organizationId,
   organizationName,
+  roleLabel,
 }: {
   organizationId: string;
   organizationName: string;
+  /** The admin role the visit acts under. */
+  roleLabel: string;
 }) {
   useReloadOnAnotherVisit(organizationId);
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-3 bg-navy px-4 py-2 text-sm text-white">
-      <p>{`You are in ${organizationName} as LyneSign support.`}</p>
+      <p>{`You are in ${organizationName} as LyneSign ${roleLabel}.`}</p>
       <form action={leaveOrganizationAction}>
         <Button type="submit" variant="outline" size="sm">
           Leave

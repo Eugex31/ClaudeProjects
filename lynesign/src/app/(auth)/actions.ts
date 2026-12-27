@@ -19,8 +19,15 @@ import { passwordResetEmail } from "@/lib/email/templates";
 import { getPlanForOrg } from "@/lib/plan-limits";
 import { ACTIVE_ORG_COOKIE } from "@/lib/auth/context";
 import { endSupportVisit } from "@/lib/auth/support";
+import { lockActiveOwners } from "@/lib/platform/lock";
 import { signInSchema, signUpSchema, resetPasswordSchema } from "@/lib/validation/auth";
-import { acceptInviteSchema } from "@/lib/validation/members";
+import {
+  acceptInviteSchema,
+  ALREADY_ON_TEAM,
+  CUSTOMER_ACCOUNT_EXISTS,
+  INVITATION_INVALID,
+  TEAM_EMAIL_REFUSED,
+} from "@/lib/validation/members";
 
 const TRIAL_LENGTH_MS = 14 * 24 * 60 * 60 * 1000;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -112,6 +119,7 @@ export async function signInWithPassword(
   });
   if (
     !user?.hashedPassword ||
+    user.platformRemovedAt ||
     !(await verifyPassword(parsed.data.password, user.hashedPassword))
   ) {
     return { ...SIGN_IN_FAILED };
@@ -134,10 +142,10 @@ export async function signInWithPassword(
 }
 
 /**
- * Signs the current user out. Deletes the `Session` row for the cookie's token
- * so the session cannot be replayed, clears the cookie, and returns to /login.
+ * Ends whatever is signed in in this browser: its `Session` row, so it cannot be
+ * replayed, its cookies and any support visit.
  */
-export async function signOutAction(): Promise<void> {
+async function endBrowserSession(): Promise<void> {
   // Read while the session still exists, to log the end of a support visit.
   const session = await getServerAuth();
   const jar = await cookies();
@@ -152,6 +160,11 @@ export async function signOutAction(): Promise<void> {
   jar.delete(ACTIVE_ORG_COOKIE);
   // Signing out ends a support visit.
   await endSupportVisit(session?.user ?? null);
+}
+
+/** Signs the current user out and returns to /login. */
+export async function signOutAction(): Promise<void> {
+  await endBrowserSession();
   redirect("/login");
 }
 
@@ -159,7 +172,8 @@ export async function signOutAction(): Promise<void> {
  * Starts a password reset. Always resolves to `{ ok: true }` with the same
  * shape whether or not the email is registered, so the response cannot confirm
  * an account. When the user does exist, a single-use `VerificationToken`
- * (1 hour TTL) is written and the reset link emailed.
+ * (1 hour TTL) is written and the reset link emailed. A removed team member gets
+ * nothing.
  */
 export async function requestPasswordReset(
   formData: FormData,
@@ -171,7 +185,7 @@ export async function requestPasswordReset(
   if (parsed.success) {
     const email = parsed.data.email.toLowerCase();
     const user = await prisma.user.findUnique({ where: { email } });
-    if (user) {
+    if (user && !user.platformRemovedAt) {
       const token = randomUUID();
       await prisma.verificationToken.create({
         data: {
@@ -225,7 +239,7 @@ export async function resetPassword(
   }
 
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user) {
+  if (!user || user.platformRemovedAt) {
     return { error: "That reset link is invalid or has expired." };
   }
 
@@ -255,7 +269,8 @@ class SeatLimitReached extends Error {}
  * expired, with one generic message that never reveals whether the invited
  * email already had an account. When the email is new, a `User` is created from
  * the submitted name and password (min 12); when it already exists, those form
- * fields are ignored.
+ * fields are ignored. An account on LyneSign's own team, present or removed, is
+ * refused.
  *
  * Membership creation and marking the invite accepted happen in one
  * transaction; an existing membership is treated as success. The plan's seat
@@ -279,11 +294,12 @@ export async function acceptInvite(
     invitation.acceptedAt ||
     invitation.expiresAt <= new Date()
   ) {
-    return { error: "That invitation is invalid or has expired." };
+    return { error: INVITATION_INVALID };
   }
 
   const email = invitation.email.toLowerCase();
   let user = await prisma.user.findUnique({ where: { email } });
+  if (user?.platformRole) return { error: TEAM_EMAIL_REFUSED };
 
   if (!user) {
     const parsed = acceptInviteSchema.safeParse(Object.fromEntries(formData));
@@ -359,4 +375,91 @@ export async function acceptInvite(
   (await cookies()).set(SESSION_COOKIE, sessionToken, sessionCookieOptions);
 
   redirect("/dashboard");
+}
+
+/** Rolls the team accept transaction back, with the reason to give. */
+class TeamInviteRefused extends Error {}
+
+/**
+ * Accepts an invitation to LyneSign's own team. Claiming the invitation and
+ * writing the account happen in one transaction, so a link works once. A removed
+ * person is restored under the account they had; an email that has since become a
+ * customer's is refused. Whoever was signed in in this browser, often the Owner
+ * who copied the link, is signed out first.
+ */
+export async function acceptTeamInvite(
+  token: string,
+  formData: FormData,
+): Promise<{ error?: string }> {
+  const invitation =
+    typeof token === "string"
+      ? await prisma.platformInvitation.findUnique({ where: { token } })
+      : null;
+  if (!invitation || invitation.acceptedAt || invitation.expiresAt <= new Date()) {
+    return { error: INVITATION_INVALID };
+  }
+
+  const parsed = acceptInviteSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check your details." };
+  }
+  const hashedPassword = await hashPassword(parsed.data.password);
+  const { id: invitationId, email, role } = invitation;
+
+  let userId: string;
+  try {
+    userId = await prisma.$transaction(async (tx) => {
+      // Waits for any change to the team in progress, and holds off the next one,
+      // so an invite cannot miss the account written here.
+      await lockActiveOwners(tx);
+      // Claimed first, so a link accepted twice at once, or cancelled or replaced
+      // since it was read, changes nothing.
+      const claimed = await tx.platformInvitation.updateMany({
+        where: { id: invitationId, token, acceptedAt: null },
+        data: { acceptedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new TeamInviteRefused(INVITATION_INVALID);
+
+      const account = {
+        name: parsed.data.name,
+        hashedPassword,
+        emailVerified: new Date(),
+        mustResetPassword: false,
+        platformRole: role,
+        platformRemovedAt: null,
+      };
+      const existing = await tx.user.findUnique({ where: { email } });
+      if (!existing) return (await tx.user.create({ data: { email, ...account } })).id;
+      if (!existing.platformRole) throw new TeamInviteRefused(CUSTOMER_ACCOUNT_EXISTS);
+      if (!existing.platformRemovedAt) throw new TeamInviteRefused(ALREADY_ON_TEAM);
+
+      await tx.user.update({ where: { id: existing.id }, data: account });
+      // Nothing from before the removal comes back with the account.
+      await tx.session.deleteMany({ where: { userId: existing.id } });
+      await tx.verificationToken.deleteMany({ where: { identifier: `pwreset:${email}` } });
+      return existing.id;
+    });
+  } catch (e) {
+    if (e instanceof TeamInviteRefused) return { error: e.message };
+    // A customer registered the email between the lookup and the create.
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return { error: CUSTOMER_ACCOUNT_EXISTS };
+    }
+    throw e;
+  }
+
+  await writeAudit({
+    actorType: "USER",
+    actorId: userId,
+    action: "team.accept",
+    targetType: "PlatformInvitation",
+    targetId: invitationId,
+    metadata: { role },
+  });
+
+  await endBrowserSession();
+  const sessionToken = await createCredentialsSession(userId);
+  (await cookies()).set(SESSION_COOKIE, sessionToken, sessionCookieOptions);
+
+  redirect("/admin");
 }

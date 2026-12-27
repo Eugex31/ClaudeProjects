@@ -2,8 +2,7 @@ import { describe, it, expect } from "vitest";
 import { can } from "@/lib/rbac/can";
 import { Role } from "@prisma/client";
 
-const user = (role: Role | null, isSuperAdmin = false) =>
-  ({ kind: "user", userId: "u", isSuperAdmin, role }) as const;
+const user = (role: Role | null) => ({ kind: "user", userId: "u", role }) as const;
 
 describe("schedule permissions by role", () => {
   it("VIEWER can view schedule only", () => {

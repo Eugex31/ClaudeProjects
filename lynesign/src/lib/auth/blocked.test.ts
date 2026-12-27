@@ -1,19 +1,30 @@
 /**
  * A suspended organization, or one whose trial has ended, is refused by every
- * page, server action and preview route. A super admin never is.
+ * page, server action and preview route. A platform admin's support visit never is.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { seedPlans } from "@/test/helpers/db";
 import { makeOrg } from "@/test/helpers/orgs";
-import { requireApiRole, requireOrg, requireRole, listActiveOrgs } from "@/lib/auth/context";
+import {
+  requireApiRole,
+  requireOrg,
+  requireRole,
+  listActiveOrgs,
+  SUPPORT_ORG_COOKIE,
+} from "@/lib/auth/context";
 
-const authState: { user: { id: string; email: string; isSuperAdmin: boolean } | null } = { user: null };
+const authState: { user: { id: string; email: string; platformRole: "OWNER" | null } | null } = { user: null };
 vi.mock("@/lib/auth/session", () => ({
   getServerAuth: async () => (authState.user ? { user: authState.user } : null),
 }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+const jar = new Map<string, string>();
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
+  }),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -21,8 +32,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-function signIn(user: { id: string; email: string }, isSuperAdmin = false) {
-  authState.user = { id: user.id, email: user.email, isSuperAdmin };
+function signIn(user: { id: string; email: string }, platformRole: "OWNER" | null = null) {
+  authState.user = { id: user.id, email: user.email, platformRole };
 }
 
 const suspendedOrg = () => makeOrg({ suspendedAt: new Date() });
@@ -42,6 +53,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 beforeAll(seedPlans);
 beforeEach(() => {
   authState.user = null;
+  jar.clear();
 });
 
 describe.each([
@@ -64,9 +76,10 @@ describe.each([
     });
   });
 
-  it("lets a super admin who is a member in", async () => {
+  it("lets a platform admin's support visit in", async () => {
     const { org, owner } = await makeBlocked();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
+    jar.set(SUPPORT_ORG_COOKIE, org.id);
     await expect(requireOrg()).resolves.toMatchObject({ organizationId: org.id });
     await expect(requireRole("screen.create")).resolves.toMatchObject({ organizationId: org.id });
     await expect(requireApiRole("screen.view")).resolves.toMatchObject({ organizationId: org.id });

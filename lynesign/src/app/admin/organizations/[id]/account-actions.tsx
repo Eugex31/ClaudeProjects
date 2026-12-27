@@ -51,12 +51,16 @@ export interface AccountActionsProps {
   planKey: Plan | null;
   /** Why the account is free, or null when it pays. */
   freeReason: string | null;
+  /** What the signed-in admin's role allows. The server checks each action again. */
+  can: { changePlan: boolean; changeFree: boolean; suspend: boolean };
+  /** The last trial end date they may choose, or null for no limit. */
+  latestTrialDate: string | null;
 }
 
 /**
  * What the platform admin can change about one organization: its plan and whether
- * that is free, its trial end while on trial, and whether it is suspended.
- * Suspending asks first.
+ * that is free, its trial end while on trial, and whether it is suspended. Only
+ * the controls their role can use are drawn. Suspending asks first.
  */
 export function AccountActions({
   organizationId,
@@ -66,6 +70,8 @@ export function AccountActions({
   screensPaired,
   planKey,
   freeReason,
+  can,
+  latestTrialDate,
 }: AccountActionsProps) {
   const [pending, startTransition] = React.useTransition();
   const [plan, setPlan] = React.useState<Plan | "">(planKey ?? "");
@@ -98,48 +104,52 @@ export function AccountActions({
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="plan">Plan</Label>
-          <Select value={plan} onValueChange={(value) => setPlan(value as Plan)}>
-            <SelectTrigger id="plan" className="w-44">
-              <SelectValue placeholder="Choose a plan" />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(PLAN_LABELS).map(([key, label]) => (
-                <SelectItem key={key} value={key}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex h-8 items-center gap-2">
-          <Checkbox id="free" checked={free} onCheckedChange={(value) => setFree(value === true)} />
-          <Label htmlFor="free">Free (100% discount)</Label>
-        </div>
-        {free ? (
+      {can.changePlan && (can.changeFree || freeReason === null) ? (
+        <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1.5">
-            <Label htmlFor="free-reason">Reason</Label>
-            <Input
-              id="free-reason"
-              className="w-72"
-              maxLength={200}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
+            <Label htmlFor="plan">Plan</Label>
+            <Select value={plan} onValueChange={(value) => setPlan(value as Plan)}>
+              <SelectTrigger id="plan" className="w-44">
+                <SelectValue placeholder="Choose a plan" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(PLAN_LABELS).map(([key, label]) => (
+                  <SelectItem key={key} value={key}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-        ) : null}
-        <Button
-          variant="outline"
-          disabled={pending || !plan || (free && !reason.trim())}
-          onClick={() =>
-            plan && run(() => changePlanAction(organizationId, plan, free ? reason : null))
-          }
-        >
-          Save
-        </Button>
-      </div>
+          {can.changeFree ? (
+            <div className="flex h-8 items-center gap-2">
+              <Checkbox id="free" checked={free} onCheckedChange={(value) => setFree(value === true)} />
+              <Label htmlFor="free">Free (100% discount)</Label>
+            </div>
+          ) : null}
+          {free ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="free-reason">Reason</Label>
+              <Input
+                id="free-reason"
+                className="w-72"
+                maxLength={200}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </div>
+          ) : null}
+          <Button
+            variant="outline"
+            disabled={pending || !plan || (free && !reason.trim())}
+            onClick={() =>
+              plan && run(() => changePlanAction(organizationId, plan, free ? reason : null))
+            }
+          >
+            Save
+          </Button>
+        </div>
+      ) : null}
 
       {onTrial ? (
         <div className="flex flex-wrap items-end gap-2">
@@ -149,6 +159,7 @@ export function AccountActions({
               id="trial-end"
               type="date"
               className="w-44"
+              max={latestTrialDate ?? undefined}
               value={endDate}
               onChange={(event) => setEndDate(event.target.value)}
             />
@@ -163,7 +174,7 @@ export function AccountActions({
         </div>
       ) : null}
 
-      {access === "suspended" ? (
+      {!can.suspend ? null : access === "suspended" ? (
         <Button disabled={pending} onClick={() => run(() => reactivateAction(organizationId))}>
           Reactivate
         </Button>

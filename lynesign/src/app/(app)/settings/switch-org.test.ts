@@ -5,7 +5,7 @@ const cookieStore = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 const redirectMock = vi.fn(() => { throw new Error("REDIRECT"); });
 vi.mock("next/headers", () => ({ cookies: async () => cookieStore }));
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
-const authUser = { id: "", email: "x", isSuperAdmin: false };
+const authUser = { id: "", email: "x", platformRole: null };
 vi.mock("@/lib/auth/context", () => ({
   requireUser: async () => authUser,
   ACTIVE_ORG_COOKIE: "lynesign_active_org",

@@ -7,7 +7,6 @@ import type { Actor } from "@/lib/rbac/can";
 const actorWithRole = (role: Role): Actor => ({
   kind: "user",
   userId: "u",
-  isSuperAdmin: false,
   role,
 });
 
@@ -25,7 +24,7 @@ describe("visibleNav", () => {
   it("hides Users from a role without member.view but keeps it for OWNER", () => {
     // Every seeded role currently has member.view, so assert the mechanism via
     // an actor with no role at all: `can` returns false for gated items.
-    const roleless: Actor = { kind: "user", userId: "u", isSuperAdmin: false, role: null };
+    const roleless: Actor = { kind: "user", userId: "u", role: null };
     expect(visibleNav(roleless).some((i) => i.href === "/users")).toBe(false);
     expect(visibleNav(actorWithRole(Role.OWNER)).some((i) => i.href === "/users")).toBe(true);
   });
@@ -44,7 +43,7 @@ describe("visibleNav", () => {
   });
 
   it("hides Media from a roleless user", () => {
-    const roleless: Actor = { kind: "user", userId: "u", isSuperAdmin: false, role: null };
+    const roleless: Actor = { kind: "user", userId: "u", role: null };
     expect(visibleNav(roleless).some((i) => i.href === "/media")).toBe(false);
   });
 

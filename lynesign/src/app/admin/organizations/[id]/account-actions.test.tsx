@@ -28,6 +28,10 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+const OWNER_CAN = { changePlan: true, changeFree: true, suspend: true };
+const MANAGER_CAN = { changePlan: true, changeFree: false, suspend: true };
+const SUPPORT_CAN = { changePlan: false, changeFree: false, suspend: false };
+
 function view(overrides: Partial<React.ComponentProps<typeof AccountActions>> = {}) {
   return render(
     <AccountActions
@@ -38,6 +42,8 @@ function view(overrides: Partial<React.ComponentProps<typeof AccountActions>> = 
       screensPaired={3}
       planKey={null}
       freeReason={null}
+      can={OWNER_CAN}
+      latestTrialDate={null}
       {...overrides}
     />,
   );
@@ -199,5 +205,55 @@ describe("AccountActions", () => {
     await click("Extend trial");
 
     expect(screen.getByRole("alert").textContent).toBe("Choose today or a later date.");
+  });
+});
+
+describe("AccountActions for each admin role", () => {
+  const planSelect = () => screen.queryByRole("combobox", { name: "Plan" });
+  const button = (name: string) => screen.queryByRole("button", { name });
+
+  it.each(["active", "suspended"] as const)(
+    "shows Support no plan, save, suspend or reactivate on an %s account",
+    (access) => {
+      view({ can: SUPPORT_CAN, access, onTrial: true, planKey: "GROWTH" });
+
+      expect(planSelect()).toBeNull();
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      for (const name of ["Save", "Suspend", "Reactivate"]) expect(button(name), name).toBeNull();
+      expect(button("Extend trial")).not.toBeNull();
+    },
+  );
+
+  it("shows a Manager no free box, and saves a paying plan", async () => {
+    view({ can: MANAGER_CAN });
+
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    choosePlan("Growth");
+    await click("Save");
+
+    expect(changePlanAction).toHaveBeenCalledWith("o1", "GROWTH", null);
+    expect(button("Suspend")).not.toBeNull();
+  });
+
+  it("shows a Manager no plan or save on a free account", () => {
+    view({ can: MANAGER_CAN, planKey: "GROWTH", freeReason: "Non-profit" });
+
+    expect(planSelect()).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByLabelText("Reason")).toBeNull();
+    expect(button("Save")).toBeNull();
+    expect(button("Suspend")).not.toBeNull();
+  });
+
+  it("limits the trial date to the latest one the role may choose", () => {
+    view({ onTrial: true, latestTrialDate: "2027-01-26" });
+
+    expect(screen.getByLabelText("Trial ends on (UTC)").getAttribute("max")).toBe("2027-01-26");
+  });
+
+  it("puts no limit on the trial date without one", () => {
+    view({ onTrial: true });
+
+    expect(screen.getByLabelText("Trial ends on (UTC)").hasAttribute("max")).toBe(false);
   });
 });

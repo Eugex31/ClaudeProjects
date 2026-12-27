@@ -31,13 +31,13 @@ const PNG_1x1 = Buffer.from(
 const PNG_SHA256 = createHash("sha256").update(PNG_1x1).digest("hex");
 
 const ctx: {
-  user: { id: string; email: string; isSuperAdmin: boolean };
+  user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: "MANAGER";
   actor: never;
   db: ReturnType<typeof forOrg>;
 } = {
-  user: { id: "", email: "", isSuperAdmin: false },
+  user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "MANAGER",
   actor: {} as never,
@@ -112,7 +112,7 @@ async function makeOrgAndUser(prefix: string) {
 async function bind(prefix: string) {
   const { org, user } = await makeOrgAndUser(prefix);
   ctx.organizationId = org.id;
-  ctx.user = { id: user.id, email: user.email, isSuperAdmin: false };
+  ctx.user = { id: user.id, email: user.email, platformRole: null };
   ctx.db = forOrg(org.id);
   return { org, user };
 }

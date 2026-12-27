@@ -30,7 +30,7 @@ Then bring up the database and start the app:
 ```bash
 npm run db:up        # start the local embedded Postgres cluster
 npm run db:migrate   # apply migrations (prisma migrate dev)
-npm run db:seed      # seed the 4 plans and the platform super admin
+npm run db:seed      # seed the 4 plans and the platform Owner
 npm run dev          # Next.js on http://localhost:3000
 ```
 
@@ -95,7 +95,15 @@ process. Every service connects as `lynesign_app`, the `LOGIN NOSUPERUSER` role 
 `docker/postgres-init/01-app-role.sql` provisions on first bring-up: a superuser bypasses
 row-level security, so this is load-bearing for tenant isolation, not a formality.
 `AUTH_URL` must be the public `https://` origin. In production `db:seed` refuses to create
-the platform super admin unless `SEED_SUPERADMIN_PASSWORD` is set.
+the platform Owner unless `SEED_SUPERADMIN_PASSWORD` is set.
+
+### Upgrading to the release with admin roles
+
+The single super admin flag is now one of three admin roles: Owner, Manager and Support
+(see [`docs/architecture.md`](docs/architecture.md#platform-admin)). The migration turns every
+existing super admin into an Owner, and it must be applied on deploy, with
+`npx prisma migrate deploy` (the `migrate` service in `docker-compose.yml` runs it). Deploy the
+migration and the code together: it drops the old column, which the previous release reads.
 
 ### Upgrading to the release with the platform admin area
 

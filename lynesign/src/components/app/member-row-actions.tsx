@@ -43,7 +43,7 @@ export interface MemberRowActionsProps {
   isSelf: boolean;
   canUpdateRole: boolean;
   canRemove: boolean;
-  /** Only an owner (or super admin) may hand out the OWNER role. */
+  /** Only an owner may hand out the OWNER role. */
   actorIsOwner: boolean;
 }
 

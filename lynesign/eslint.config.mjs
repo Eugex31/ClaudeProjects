@@ -27,8 +27,10 @@ const RAW_PRISMA_ALLOWED = [
   "src/lib/plan-limits/index.ts",
   // Organization and its Subscription, keyed on an explicit `organizationId`.
   "src/lib/access/index.ts",
-  // Cross-organization by design; every export requires a super admin.
+  // Cross-organization by design; every export requires a platform role.
   "src/lib/admin/organizations.ts",
+  // Global User, Session and PlatformInvitation rows; every export requires an Owner.
+  "src/lib/platform/team.ts",
   // Unscoped fallback for platform-level audit rows with no organization.
   "src/lib/audit/index.ts",
   // OutboundEmail is a global, non-tenant queue.

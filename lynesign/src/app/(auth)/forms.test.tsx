@@ -13,9 +13,11 @@ import AcceptInvitePage from "@/app/(auth)/invite/[token]/page";
 import LoginPage from "@/app/(auth)/login/page";
 import RegisterPage from "@/app/(auth)/register/page";
 import ResetPasswordPage from "@/app/(auth)/reset-password/page";
+import AcceptTeamInvitePage from "@/app/(auth)/team-invite/[token]/page";
 
 vi.mock("@/app/(auth)/actions", () => ({
   acceptInvite: vi.fn(),
+  acceptTeamInvite: vi.fn(),
   requestPasswordReset: vi.fn(),
   resetPassword: vi.fn(),
   signInWithPassword: vi.fn(),
@@ -33,6 +35,7 @@ const forms: [string, ComponentType, string[]][] = [
   ["forgot password", ForgotPasswordPage, ["email"]],
   ["reset password", ResetPasswordPage, ["password"]],
   ["accept invite", AcceptInvitePage, ["name", "password"]],
+  ["accept team invite", AcceptTeamInvitePage, ["name", "password"]],
 ];
 
 describe("auth forms submitted before the page script loads", () => {

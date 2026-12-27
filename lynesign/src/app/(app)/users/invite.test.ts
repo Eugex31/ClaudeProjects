@@ -2,13 +2,13 @@ import { describe, it, expect, vi } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 
-const ctx = { user: { id: "", email: "", isSuperAdmin: false }, organizationId: "", role: "OWNER" as const, actor: {} as never, db: {} as never };
+const ctx = { user: { id: "", email: "", platformRole: null }, organizationId: "", role: "OWNER" as const, actor: {} as never, db: {} as never };
 vi.mock("@/lib/auth/context", () => ({ requireRole: async () => ctx, requireOrg: async () => ctx }));
 vi.mock("@/lib/email", () => ({ queueMail: vi.fn(), sendMail: vi.fn(), invitationEmail: () => "<p>x</p>" }));
 
 /** Point the mocked context at a real org, with a real tenant facade for ctx.db. */
 function useOrg(orgId: string, ownerId: string, ownerEmail: string) {
-  ctx.user = { id: ownerId, email: ownerEmail, isSuperAdmin: false };
+  ctx.user = { id: ownerId, email: ownerEmail, platformRole: null };
   ctx.organizationId = orgId;
   ctx.db = forOrg(orgId) as unknown as never;
 }

@@ -23,7 +23,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-const authState: { user: { id: string; email: string; isSuperAdmin: boolean } | null } = { user: null };
+const authState: { user: { id: string; email: string; platformRole: "OWNER" | null } | null } = { user: null };
 vi.mock("@/lib/auth/session", () => ({
   getServerAuth: async () => (authState.user ? { user: authState.user } : null),
 }));
@@ -88,14 +88,14 @@ const actions: [string, (pageOrg: string) => Promise<object>, (organizationId: s
   ],
 ];
 
-/** Two customers, and a super admin whose visit is now to the second. */
+/** Two customers, and a platform admin whose visit is now to the second. */
 async function visitSwitched() {
   const { org: drawnFor } = await makeOrg({ subscription: { planKey: "GROWTH", status: "ACTIVE" } });
   const { org: open } = await makeOrg({ subscription: { planKey: "GROWTH", status: "ACTIVE" } });
   const admin = await prisma.user.create({
-    data: { email: `admin-${crypto.randomUUID()}@example.test`, isSuperAdmin: true },
+    data: { email: `admin-${crypto.randomUUID()}@example.test`, platformRole: "OWNER" },
   });
-  authState.user = { id: admin.id, email: admin.email, isSuperAdmin: true };
+  authState.user = { id: admin.id, email: admin.email, platformRole: "OWNER" };
   jar.set(SUPPORT_ORG_COOKIE, open.id);
   return { drawnFor, open };
 }
@@ -138,7 +138,7 @@ describe("a member of two organizations", () => {
     await prisma.membership.create({
       data: { userId: owner.id, organizationId: second.id, role: "OWNER" },
     });
-    authState.user = { id: owner.id, email: owner.email, isSuperAdmin: false };
+    authState.user = { id: owner.id, email: owner.email, platformRole: null };
     jar.set(ACTIVE_ORG_COOKIE, second.id);
 
     await expect(createPlaylist(first.id, { name: "Lobby" })).resolves.toEqual(REFUSAL);

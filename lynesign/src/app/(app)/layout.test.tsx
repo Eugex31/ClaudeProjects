@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { visitedOrganizationAction } from "@/app/admin/actions";
 import { createPlaylist } from "@/app/(app)/playlists/actions";
 import { NewPlaylistDialog } from "@/components/app/playlists/new-playlist-dialog";
-import { UnauthorizedError, NotFoundError } from "@/lib/errors";
+import { NotFoundError } from "@/lib/errors";
+import type { PlatformRole } from "@prisma/client";
 
 const requireOrgMock = vi.fn();
 const listActiveOrgsMock = vi.fn();
@@ -48,10 +49,10 @@ async function renderLayout(children: React.ReactNode = null) {
   return mod.default({ children } as never);
 }
 
-/** Draws the layout for a super admin or not, inside a visit or not, and returns to the tab. */
-async function comeBackToTheTab(isSuperAdmin: boolean, supportVisit: boolean) {
+/** Draws the layout for a platform admin or not, inside a visit or not, and returns to the tab. */
+async function comeBackToTheTab(platformRole: PlatformRole | null, supportVisit: boolean) {
   const drawn = context(supportVisit);
-  drawn.user.isSuperAdmin = isSuperAdmin;
+  drawn.user.platformRole = platformRole;
   requireOrgMock.mockResolvedValueOnce(drawn);
   listActiveOrgsMock.mockResolvedValueOnce([{ id: "o1", name: "Acme" }]);
   findOrgMock.mockResolvedValueOnce({ id: "o1", name: "Acme" });
@@ -66,9 +67,13 @@ async function comeBackToTheTab(isSuperAdmin: boolean, supportVisit: boolean) {
 /** What `requireOrg` hands the layout for an organization `o1`. */
 function context(supportVisit: boolean) {
   return {
-    user: { id: "u1", email: "a@b.test", isSuperAdmin: supportVisit },
+    user: {
+      id: "u1",
+      email: "a@b.test",
+      platformRole: (supportVisit ? "OWNER" : null) as PlatformRole | null,
+    },
     organizationId: "o1",
-    actor: { kind: "user", userId: "u1", isSuperAdmin: supportVisit, role: "OWNER" },
+    actor: { kind: "user", userId: "u1", role: "OWNER" },
     supportVisit,
   };
 }
@@ -76,11 +81,6 @@ function context(supportVisit: boolean) {
 describe("(app) layout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it("redirects to /login when the request is unauthorized", async () => {
-    requireOrgMock.mockRejectedValueOnce(new UnauthorizedError("Please sign in."));
-    await expect(renderLayout()).rejects.toThrow("REDIRECT:/login");
   });
 
   it("redirects to /register?onboard=1 when the user has no membership", async () => {
@@ -100,8 +100,24 @@ describe("(app) layout", () => {
 
     const view = render(await renderLayout());
 
-    expect(view.container.textContent).not.toContain("LyneSign support");
+    expect(view.container.textContent).not.toContain("as LyneSign");
     expect(findOrgMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["OWNER", "Owner"],
+    ["MANAGER", "Manager"],
+    ["SUPPORT", "Support"],
+  ] as const)("names the role %s in the banner of a visit", async (platformRole, label) => {
+    const visit = context(true);
+    visit.user.platformRole = platformRole;
+    requireOrgMock.mockResolvedValueOnce(visit);
+    listActiveOrgsMock.mockResolvedValueOnce([{ id: "o1", name: "Acme" }]);
+    findOrgMock.mockResolvedValueOnce({ id: "o1", name: "Acme" });
+
+    const view = render(await renderLayout());
+
+    expect(view.getByText(`You are in Acme as LyneSign ${label}.`)).toBeDefined();
   });
 
   it("names the visited organization in a banner and in the switcher", async () => {
@@ -111,7 +127,7 @@ describe("(app) layout", () => {
 
     const view = render(await renderLayout());
 
-    expect(view.getByText("You are in Acme as LyneSign support.")).toBeDefined();
+    expect(view.getByText("You are in Acme as LyneSign Owner.")).toBeDefined();
     expect(view.getByRole("button", { name: "Leave" })).toBeDefined();
     expect(view.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Acme", "My own"]);
     expect(findOrgMock).toHaveBeenCalledWith({
@@ -151,18 +167,18 @@ describe("(app) layout", () => {
     expect(view.queryByRole("dialog")).toBeNull();
   });
 
-  it("watches for a visit starting on a super admin's page with no banner", async () => {
-    await comeBackToTheTab(true, false);
+  it("watches for a visit starting on a platform admin's page with no banner", async () => {
+    await comeBackToTheTab("SUPPORT", false);
     expect(visitedOrganizationAction).toHaveBeenCalledOnce();
   });
 
   it("asks once during a visit, through the banner", async () => {
-    await comeBackToTheTab(true, true);
+    await comeBackToTheTab("OWNER", true);
     expect(visitedOrganizationAction).toHaveBeenCalledOnce();
   });
 
   it("watches nothing for anyone else", async () => {
-    await comeBackToTheTab(false, false);
+    await comeBackToTheTab(null, false);
     expect(visitedOrganizationAction).not.toHaveBeenCalled();
   });
 

@@ -10,7 +10,7 @@ vi.mock("@/lib/db/root", () => ({
 vi.mock("@/lib/auth/context", () => ({
   requireOrg: async () => ({
     organizationId: "o1",
-    actor: { kind: "user", userId: "u1", isSuperAdmin: false, role: "OWNER" },
+    actor: { kind: "user", userId: "u1", role: "OWNER" },
   }),
 }));
 vi.mock("@/lib/plan-limits", () => ({

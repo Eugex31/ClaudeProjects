@@ -1,5 +1,5 @@
 /**
- * A support visit lets a super admin act inside a customer's organization. It is
+ * A support visit lets a platform admin act inside a customer's organization. It is
  * the one way past the membership check, so most of this is about who it does
  * not work for.
  */
@@ -39,7 +39,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-type SignedIn = { id: string; email: string; isSuperAdmin: boolean };
+type SignedIn = { id: string; email: string; platformRole: "OWNER" | null };
 const authState: { user: SignedIn | null } = { user: null };
 vi.mock("@/lib/auth/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/session")>()),
@@ -76,16 +76,16 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-function signIn(user: { id: string; email: string }, isSuperAdmin = false) {
-  authState.user = { id: user.id, email: user.email, isSuperAdmin };
+function signIn(user: { id: string; email: string }, platformRole: "OWNER" | null = null) {
+  authState.user = { id: user.id, email: user.email, platformRole };
 }
 
-/** A super admin who belongs to no organization, signed in. */
+/** A platform Owner who belongs to no organization, signed in. */
 async function signInAdmin() {
   const admin = await prisma.user.create({
-    data: { email: `admin-${crypto.randomUUID()}@example.test`, isSuperAdmin: true },
+    data: { email: `admin-${crypto.randomUUID()}@example.test`, platformRole: "OWNER" },
   });
-  signIn(admin, true);
+  signIn(admin, "OWNER");
   return admin;
 }
 
@@ -169,7 +169,7 @@ describe("opening a customer's account", () => {
     }
   });
 
-  it("acts there as owner without becoming a member", async () => {
+  it("lets an Owner act there as owner without becoming a member", async () => {
     const { org } = await makeOrg();
     const location = await prisma.location.create({
       data: { organizationId: org.id, name: "Theirs" },
@@ -240,11 +240,11 @@ describe("leaving", () => {
   });
 });
 
-describe("a super admin who also belongs to an organization", () => {
+describe("a platform admin who also belongs to an organization", () => {
   it("is in the visited one until the cookie goes", async () => {
     const { org: mine, owner } = await makeOrg();
     const { org: theirs } = await makeOrg();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
     jar.set(ACTIVE_ORG_COOKIE, mine.id);
     jar.set(SUPPORT_ORG_COOKIE, theirs.id);
 
@@ -261,7 +261,7 @@ describe("a super admin who also belongs to an organization", () => {
 
   it("stays in their own when the cookie names a deleted organization", async () => {
     const { org: mine, owner } = await makeOrg();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
     jar.set(SUPPORT_ORG_COOKIE, "deleted-organization");
 
     await expect(requireOrg()).resolves.toMatchObject({
@@ -279,7 +279,7 @@ describe("a super admin who also belongs to an organization", () => {
   });
 });
 
-describe("a super admin with no organization and no visit", () => {
+describe("a platform admin with no organization and no visit", () => {
   it("is sent to /admin by the guards of pages and actions", async () => {
     await signInAdmin();
     await expect(requireOrg()).rejects.toThrow(/^REDIRECT:\/admin$/);
@@ -335,12 +335,12 @@ describe("a normal user", () => {
     await expect(requireApiRole("screen.view")).rejects.toMatchObject({ code: "access_blocked" });
   });
 
-  it("loses a visit with the super admin flag", async () => {
+  it("loses a visit with the platform role", async () => {
     const { org } = await makeOrg();
     const admin = await signInAdmin();
     await expect(openOrganizationAction(org.id)).rejects.toThrow("REDIRECT:/dashboard");
 
-    signIn(admin, false);
+    signIn(admin);
     await expect(requireOrg()).rejects.toMatchObject({ code: "not_found" });
   });
 
@@ -368,7 +368,7 @@ describe("ending a visit another way", () => {
   it("switching organization logs the leave and drops the cookie", async () => {
     const { org: mine, owner } = await makeOrg();
     const { org: theirs } = await makeOrg();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
     jar.set(SUPPORT_ORG_COOKIE, theirs.id);
 
     await expect(switchOrg(mine.id)).rejects.toThrow("REDIRECT:/dashboard");
@@ -429,7 +429,7 @@ describe("ending a visit another way", () => {
 
   it("writes nothing when there was no visit", async () => {
     const { org: mine, owner } = await makeOrg();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
 
     await expect(switchOrg(mine.id)).rejects.toThrow("REDIRECT:/dashboard");
     await expect(leaveOrganizationAction()).rejects.toThrow(/^REDIRECT:\/admin$/);
@@ -460,7 +460,7 @@ describe("when the leave cannot be logged", () => {
     auditState.failsFor = "support.leave";
   });
 
-  /** A super admin, signed in with a stored session, inside a customer's account. */
+  /** A platform admin, signed in with a stored session, inside a customer's account. */
   async function visiting() {
     const { org } = await makeOrg();
     const admin = await signInAdmin();
@@ -499,7 +499,7 @@ describe("when the leave cannot be logged", () => {
   it("switching organization still switches", async () => {
     const { org: mine, owner } = await makeOrg();
     const { org: theirs } = await makeOrg();
-    signIn(owner, true);
+    signIn(owner, "OWNER");
     jar.set(SUPPORT_ORG_COOKIE, theirs.id);
 
     await expect(switchOrg(mine.id)).rejects.toThrow("REDIRECT:/dashboard");
@@ -519,7 +519,7 @@ describe("when the leave cannot be logged", () => {
 });
 
 describe("asking which account is open", () => {
-  it("tells a super admin, including when none is", async () => {
+  it("tells a platform admin, including when none is", async () => {
     const { org } = await makeOrg();
     await signInAdmin();
     await expect(visitedOrganizationAction()).resolves.toBeNull();

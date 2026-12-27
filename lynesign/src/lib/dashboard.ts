@@ -36,7 +36,7 @@ export interface RecentActivityItem {
   targetType: string;
   targetId: string | null;
   actorId: string | null;
-  /** Done by a super admin who is not a member of this organization. */
+  /** Done by a platform admin who is not a member of this organization. */
   bySupport: boolean;
   createdAt: Date;
 }

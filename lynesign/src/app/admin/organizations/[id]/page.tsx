@@ -1,6 +1,8 @@
 import type { MembershipStatus, Role } from "@prisma/client";
 
-import { getOrganization } from "@/lib/admin/organizations";
+import { getOrganization, latestCappedTrialDate } from "@/lib/admin/organizations";
+import { requirePlatform } from "@/lib/auth/context";
+import { platformCan } from "@/lib/platform/permissions";
 import { Heading } from "@/components/app/heading";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
@@ -38,7 +40,16 @@ export default async function AdminOrganizationPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const { platformRole } = await requirePlatform("org.view");
   const org = await getOrganization(id);
+  const can = {
+    changePlan: platformCan(platformRole, "plan.change"),
+    changeFree: platformCan(platformRole, "plan.free"),
+    suspend: platformCan(platformRole, "org.suspend"),
+  };
+  const latestTrialDate = platformCan(platformRole, "trial.extendFreely")
+    ? null
+    : latestCappedTrialDate(new Date());
 
   return (
     <div className="space-y-8">
@@ -60,20 +71,25 @@ export default async function AdminOrganizationPage({
         ))}
       </dl>
 
-      <section className="space-y-3">
-        <Heading as="h2" lead="Account" />
-        {/* Keyed, so the form starts again from a plan or reason changed elsewhere. */}
-        <AccountActions
-          key={`${org.planKey}:${org.freeReason}`}
-          organizationId={org.id}
-          name={org.name}
-          access={org.access}
-          onTrial={org.onTrial}
-          screensPaired={org.screensPaired}
-          planKey={org.planKey === "TRIAL" ? null : org.planKey}
-          freeReason={org.freeReason}
-        />
-      </section>
+      {/* A role that may only extend trials has nothing to change off trial. */}
+      {can.changePlan || can.suspend || org.onTrial ? (
+        <section className="space-y-3">
+          <Heading as="h2" lead="Account" />
+          {/* Keyed, so the form starts again from a plan or reason changed elsewhere. */}
+          <AccountActions
+            key={`${org.planKey}:${org.freeReason}`}
+            organizationId={org.id}
+            name={org.name}
+            access={org.access}
+            onTrial={org.onTrial}
+            screensPaired={org.screensPaired}
+            planKey={org.planKey === "TRIAL" ? null : org.planKey}
+            freeReason={org.freeReason}
+            can={can}
+            latestTrialDate={latestTrialDate}
+          />
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <Heading as="h2" lead="Members" />

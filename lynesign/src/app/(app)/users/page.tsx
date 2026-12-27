@@ -41,7 +41,7 @@ export default async function UsersPage() {
   const canInvite = can(ctx.actor, "member.invite");
   const canUpdateRole = can(ctx.actor, "member.updateRole");
   const canRemove = can(ctx.actor, "member.remove");
-  const actorIsOwner = ctx.role === "OWNER" || ctx.user.isSuperAdmin;
+  const actorIsOwner = ctx.role === "OWNER";
 
   const memberRows: MemberTableRow[] = memberships.map((membership) => ({
     id: membership.id,

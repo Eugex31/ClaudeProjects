@@ -41,9 +41,10 @@ export async function writeAudit(input: AuditInput): Promise<void> {
 }
 
 /**
- * The actors an organization knows only as LyneSign support: super admins with
- * no membership in it. `User` is global, while `Membership` is read under this
- * organization's RLS context, so a membership elsewhere does not count.
+ * The actors an organization knows only as LyneSign support: people with a
+ * platform role, present or removed, and no membership in it. `User` is global,
+ * while `Membership` is read under this organization's RLS context, so a
+ * membership elsewhere does not count.
  */
 export async function supportActorIds(
   organizationId: string,
@@ -55,7 +56,7 @@ export async function supportActorIds(
     (tx) => tx.$queryRaw<{ id: string }[]>`
       SELECT u."id" FROM "User" u
       WHERE u."id" IN (${Prisma.join(actorIds)})
-        AND u."isSuperAdmin"
+        AND u."platformRole" IS NOT NULL
         AND NOT EXISTS (
           SELECT 1 FROM "Membership" m
           WHERE m."userId" = u."id" AND m."organizationId" = ${organizationId}

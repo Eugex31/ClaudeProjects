@@ -12,7 +12,10 @@ describe("identity schema", () => {
   it("Membership is unique per user+org", () => {
     expect(schema).toMatch(/@@unique\(\[userId, organizationId\]\)/);
   });
-  it("User carries the platform super-admin flag", () => {
-    expect(schema).toMatch(/isSuperAdmin\s+Boolean\s+@default\(false\)/);
+  it("User carries an optional platform role", () => {
+    expect(schema).toMatch(/enum PlatformRole \{\s+OWNER\s+MANAGER\s+SUPPORT\s+\}/);
+    expect(schema).toMatch(/platformRole\s+PlatformRole\?/);
+    expect(schema).toMatch(/platformRemovedAt\s+DateTime\?\s+@db\.Timestamptz\(3\)/);
+    expect(schema).not.toContain("isSuperAdmin");
   });
 });

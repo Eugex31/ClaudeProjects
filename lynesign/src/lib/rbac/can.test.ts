@@ -2,8 +2,7 @@ import { describe, it, expect } from "vitest";
 import { can, assertCan } from "@/lib/rbac/can";
 import { Role } from "@prisma/client";
 
-const user = (role: Role | null, isSuperAdmin = false) =>
-  ({ kind: "user", userId: "u", isSuperAdmin, role }) as const;
+const user = (role: Role | null) => ({ kind: "user", userId: "u", role }) as const;
 
 describe("can", () => {
   it("OWNER can invite members", () => {
@@ -16,8 +15,8 @@ describe("can", () => {
     expect(can(user(Role.CONTENT_MANAGER), "screen.create")).toBe(true);
     expect(can(user(Role.CONTENT_MANAGER), "billing.manage")).toBe(false);
   });
-  it("super admin bypasses the table", () => {
-    expect(can(user(null, true), "org.delete")).toBe(true);
+  it("a user with no role is allowed nothing", () => {
+    expect(can(user(null), "org.view")).toBe(false);
   });
   it("a screen principal can only sync itself", () => {
     expect(can({ kind: "screen", screenId: "s", organizationId: "o" }, "player.sync")).toBe(true);

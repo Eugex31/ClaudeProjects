@@ -30,16 +30,16 @@ import { resetDb, seedPlans } from "@/test/helpers/db";
 // A mutable context the mocked `requireRole` / `requireOrg` hand back. Populated
 // by `setup()` with organization A's user, role, actor and scoped db facade.
 const ctx: {
-  user: { id: string; email: string; isSuperAdmin: boolean };
+  user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: Role;
-  actor: { kind: "user"; userId: string; isSuperAdmin: boolean; role: Role };
+  actor: { kind: "user"; userId: string; role: Role };
   db: ReturnType<typeof forOrg>;
 } = {
-  user: { id: "", email: "", isSuperAdmin: false },
+  user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "OWNER",
-  actor: { kind: "user", userId: "", isSuperAdmin: false, role: "OWNER" },
+  actor: { kind: "user", userId: "", role: "OWNER" },
   db: {} as never,
 };
 
@@ -240,10 +240,10 @@ async function setup(): Promise<Fixture> {
 
   const aLocation = await prisma.location.create({ data: { organizationId: orgA.id, name: "A Site" } });
 
-  ctx.user = { id: userA.id, email: userA.email, isSuperAdmin: false };
+  ctx.user = { id: userA.id, email: userA.email, platformRole: null };
   ctx.organizationId = orgA.id;
   ctx.role = "OWNER";
-  ctx.actor = { kind: "user", userId: userA.id, isSuperAdmin: false, role: "OWNER" };
+  ctx.actor = { kind: "user", userId: userA.id, role: "OWNER" };
   ctx.db = forOrg(orgA.id);
 
   return {

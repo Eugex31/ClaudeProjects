@@ -12,13 +12,13 @@ import { resetDb, seedPlans } from "@/test/helpers/db";
  */
 
 const ctx: {
-  user: { id: string; email: string; isSuperAdmin: boolean };
+  user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: "OWNER";
   actor: never;
   db: ReturnType<typeof forOrg>;
 } = {
-  user: { id: "", email: "", isSuperAdmin: false },
+  user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "OWNER",
   actor: {} as never,
@@ -55,7 +55,7 @@ beforeEach(async () => {
   });
 
   ctx.organizationId = org.id;
-  ctx.user = { id: user.id, email: user.email, isSuperAdmin: false };
+  ctx.user = { id: user.id, email: user.email, platformRole: null };
   ctx.db = forOrg(org.id);
   imageAssetId = image.id;
 });

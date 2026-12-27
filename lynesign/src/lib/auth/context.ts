@@ -10,32 +10,37 @@
  * tenant-scoped `db` facade, and the RBAC `actor`. `requireRole` is `requireOrg`
  * plus a permission gate.
  *
- * The one exception to membership is a support visit: a super admin who opened a
- * customer's account carries `lynesign_support_org`, and acts in that
- * organization as `OWNER`. The cookie means nothing for anyone else.
+ * The one exception to membership is a support visit: someone on LyneSign's own
+ * team (a `platformRole`) who opened a customer's account carries
+ * `lynesign_support_org`, and acts in that organization as the customer role
+ * `VISIT_ROLE` gives theirs. The cookie means nothing for anyone else, and the
+ * platform role gives nothing outside a visit.
+ *
+ * `requireOrg` and `requireRole` send a signed out request to `/login`.
  *
  * All of them refuse a blocked organization (suspended, or trial ended), except
- * for a super admin. Pages and server actions use `requireOrg` / `requireRole`,
- * which redirect to `/blocked`. Route handlers use `requireApiRole`, which
- * throws so `toProblem` can answer 403.
+ * during a support visit. Pages and server actions use `requireOrg` /
+ * `requireRole`, which redirect to `/blocked`. Route handlers use
+ * `requireApiRole`, which throws so `toProblem` can answer 403.
  *
- * A super admin with no organization and no visit is sent to `/admin` by the
+ * A team member with no organization and no visit is sent to `/admin` by the
  * same two. Anyone else without one gets a `NotFoundError`.
  *
- * `requireSuperAdmin` guards the platform admin area, which belongs to no
+ * `requirePlatform` guards the platform admin area, which belongs to no
  * organization.
  */
 
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import type { Role } from "@prisma/client";
+import type { PlatformRole, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
-import { getServerAuth } from "@/lib/auth/session";
+import { getServerAuth, type SessionUser } from "@/lib/auth/session";
 import { getAccessState } from "@/lib/access";
 import { UnauthorizedError, NotFoundError, AccessBlockedError } from "@/lib/errors";
 import { assertCan, type Actor } from "@/lib/rbac/can";
 import type { Action } from "@/lib/rbac/policy";
+import { platformCan, VISIT_ROLE, type PlatformPermission } from "@/lib/platform/permissions";
 
 export const ACTIVE_ORG_COOKIE = "lynesign_active_org";
 export const SUPPORT_ORG_COOKIE = "lynesign_support_org";
@@ -47,14 +52,17 @@ export async function requireUser() {
 }
 
 /**
- * The signed-in platform admin. A signed-out visitor is sent to sign in; anyone
- * else is told there is nothing here.
+ * The signed-in team member, when their role has `permission`. A signed-out
+ * visitor is sent to sign in; anyone else is told there is nothing here.
  */
-export async function requireSuperAdmin() {
+export async function requirePlatform(
+  permission: PlatformPermission,
+): Promise<SessionUser & { platformRole: PlatformRole }> {
   const session = await getServerAuth();
   if (!session) redirect("/login");
-  if (!session.user.isSuperAdmin) notFound();
-  return session.user;
+  const { platformRole } = session.user;
+  if (!platformRole || !platformCan(platformRole, permission)) notFound();
+  return { ...session.user, platformRole };
 }
 
 export async function resolveActiveOrg(
@@ -87,12 +95,14 @@ export async function listActiveOrgs(userId: string): Promise<{ id: string; name
 }
 
 /**
- * The organization a super admin is visiting, or null. The super admin flag comes
+ * The organization a team member is visiting, or null. The platform role comes
  * from the session, which reads it from the database on every request, and the
  * organization has to exist. Anyone else gets null whatever their cookies say.
  */
-export async function supportOrgId(user: { isSuperAdmin: boolean }): Promise<string | null> {
-  if (!user.isSuperAdmin) return null;
+export async function supportOrgId(user: {
+  platformRole: PlatformRole | null;
+}): Promise<string | null> {
+  if (!user.platformRole) return null;
   const id = (await cookies()).get(SUPPORT_ORG_COOKIE)?.value;
   if (!id) return null;
   const org = await prisma.organization.findUnique({ where: { id }, select: { id: true } });
@@ -103,17 +113,14 @@ export async function supportOrgId(user: { isSuperAdmin: boolean }): Promise<str
 async function loadContext() {
   const user = await requireUser();
   const visited = await supportOrgId(user);
-  const { organizationId, role } = visited
-    ? { organizationId: visited, role: "OWNER" as const }
-    : await resolveActiveOrg(user.id);
-  const actor: Actor = {
-    kind: "user",
-    userId: user.id,
-    isSuperAdmin: user.isSuperAdmin,
-    role,
-  };
-  const blocked = !user.isSuperAdmin && (await getAccessState(organizationId)) !== "active";
+  // Only someone with a platform role is visiting anything.
+  const { organizationId, role } =
+    visited && user.platformRole
+      ? { organizationId: visited, role: VISIT_ROLE[user.platformRole] }
+      : await resolveActiveOrg(user.id);
+  const actor: Actor = { kind: "user", userId: user.id, role };
   const supportVisit = visited !== null;
+  const blocked = !supportVisit && (await getAccessState(organizationId)) !== "active";
   return {
     ctx: { user, organizationId, role, db: forOrg(organizationId), actor, supportVisit },
     blocked,
@@ -125,9 +132,11 @@ export async function requireOrg() {
   try {
     loaded = await loadContext();
   } catch (err) {
-    // A super admin need not belong to any organization. Redirected here, not in
-    // the layout, because a page and an action meet this on their own.
-    if (err instanceof NotFoundError && (await requireUser()).isSuperAdmin) redirect("/admin");
+    // Redirected here, not in the layout, because a page and an action meet these
+    // on their own: a click inside the app renders the page without its layout.
+    if (err instanceof UnauthorizedError) redirect("/login");
+    // A team member need not belong to any organization.
+    if (err instanceof NotFoundError && (await requireUser()).platformRole) redirect("/admin");
     throw err;
   }
   if (loaded.blocked) redirect("/blocked");

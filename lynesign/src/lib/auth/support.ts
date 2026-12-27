@@ -4,6 +4,7 @@
  */
 
 import { cookies } from "next/headers";
+import type { PlatformRole } from "@prisma/client";
 import { writeAudit } from "@/lib/audit";
 import { supportOrgId, SUPPORT_ORG_COOKIE } from "@/lib/auth/context";
 import { logger } from "@/lib/logging";
@@ -26,12 +27,12 @@ export async function logVisit(
 
 /**
  * Ends the visit in progress and logs it against the organization left, which it
- * returns. With no visit, or for anyone but a super admin, only the cookie goes
+ * returns. With no visit, or for anyone without a platform role, only the cookie goes
  * and nothing is written. The cookie goes before the entry and a failure is only
  * logged, so neither leaving nor signing out can be held up by the record.
  */
 export async function endSupportVisit(
-  user: { id: string; isSuperAdmin: boolean } | null,
+  user: { id: string; platformRole: PlatformRole | null } | null,
 ): Promise<string | null> {
   const jar = await cookies();
   let organizationId: string | null = null;

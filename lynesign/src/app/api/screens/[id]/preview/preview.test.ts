@@ -12,13 +12,13 @@ import { UnauthorizedError } from "@/lib/errors";
 const { requireApiRoleMock } = vi.hoisted(() => ({ requireApiRoleMock: vi.fn() }));
 
 const ctx: {
-  user: { id: string; email: string; isSuperAdmin: boolean };
+  user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: "MANAGER";
   actor: never;
   db: ReturnType<typeof forOrg>;
 } = {
-  user: { id: "", email: "", isSuperAdmin: false },
+  user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "MANAGER",
   actor: {} as never,
@@ -53,7 +53,7 @@ async function bindOrg(name: string) {
   const location = await prisma.location.create({
     data: { organizationId: org.id, name: "L" },
   });
-  ctx.user = { id: user.id, email: user.email, isSuperAdmin: false };
+  ctx.user = { id: user.id, email: user.email, platformRole: null };
   ctx.organizationId = org.id;
   ctx.db = forOrg(org.id);
   return { org, user, location };

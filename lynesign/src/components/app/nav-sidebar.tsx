@@ -43,9 +43,15 @@ export interface NavSidebarProps {
   className?: string;
 }
 
-function isActive(pathname: string | null, href: string): boolean {
-  if (!pathname) return false;
-  return pathname === href || pathname.startsWith(`${href}/`);
+/**
+ * The link for the current page: of those the path is at or under, the longest, so
+ * that `/admin/team` marks Team and not also `/admin`.
+ */
+function activeHref(pathname: string | null, items: NavItem[]): string | undefined {
+  return items
+    .map((item) => item.href)
+    .filter((href) => pathname === href || pathname?.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
 }
 
 /**
@@ -53,13 +59,13 @@ function isActive(pathname: string | null, href: string): boolean {
  * Shared by the `lg+` fixed sidebar and the below-`lg` `Sheet` drawer.
  */
 export function NavSidebar({ items, onNavigate, className }: NavSidebarProps) {
-  const pathname = usePathname();
+  const current = activeHref(usePathname(), items);
 
   return (
     <nav aria-label="Primary" className={cn("flex flex-col gap-1", className)}>
       {items.map((item) => {
         const Icon = ICONS[item.icon] ?? LayoutDashboard;
-        const active = isActive(pathname, item.href);
+        const active = item.href === current;
         return (
           <Link
             key={item.href}

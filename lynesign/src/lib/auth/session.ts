@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { PlatformRole } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 
 const THIRTY_DAYS_MS = 60 * 60 * 24 * 30 * 1000;
@@ -54,9 +55,10 @@ export async function createCredentialsSession(userId: string): Promise<string> 
   return sessionToken;
 }
 
-export async function getServerAuth(): Promise<
-  { user: { id: string; email: string; isSuperAdmin: boolean } } | null
-> {
+/** The signed-in user. `platformRole` is set for LyneSign's own team only. */
+export type SessionUser = { id: string; email: string; platformRole: PlatformRole | null };
+
+export async function getServerAuth(): Promise<{ user: SessionUser } | null> {
   // Imported lazily so this module stays loadable in a plain Node context
   // (unit tests, one-off scripts) that only needs `createCredentialsSession` or
   // `SESSION_COOKIE`; `@/lib/auth` pulls in the full Auth.js + `next/server`
@@ -68,7 +70,7 @@ export async function getServerAuth(): Promise<
     user: {
       id: session.user.id,
       email: session.user.email ?? "",
-      isSuperAdmin: session.user.isSuperAdmin ?? false,
+      platformRole: session.user.platformRole ?? null,
     },
   };
 }

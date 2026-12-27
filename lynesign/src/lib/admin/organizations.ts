@@ -1,6 +1,6 @@
 /**
  * The platform admin's reads and writes across organizations. Every exported
- * function calls `requireSuperAdmin` before it touches the database. Their
+ * function calls `requirePlatform` before it touches the database. Their
  * arguments arrive through server actions, so none is trusted to have its
  * declared type.
  */
@@ -9,11 +9,21 @@ import { notFound } from "next/navigation";
 import { PlanKey, type MembershipStatus, type Prisma, type Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { accessState, type AccessState } from "@/lib/access";
-import { requireSuperAdmin } from "@/lib/auth/context";
+import { requirePlatform } from "@/lib/auth/context";
 import { isScreenOnline } from "@/lib/dashboard";
+import { platformCan } from "@/lib/platform/permissions";
 
 /** The plans an admin can put an organization on. */
 export const PAID_PLANS = ["STARTER", "GROWTH", "ENTERPRISE"] as const;
+
+/** How far ahead a role without `trial.extendFreely` may move a trial's end. */
+const CAPPED_TRIAL_DAYS = 30;
+
+/** The last trial end date (`YYYY-MM-DD`, UTC) such a role may choose. */
+export function latestCappedTrialDate(now: Date): string {
+  const latest = now.getTime() + CAPPED_TRIAL_DAYS * 24 * 60 * 60 * 1000;
+  return new Date(latest).toISOString().slice(0, 10);
+}
 
 export type AdminOrgRow = {
   id: string;
@@ -164,12 +174,12 @@ async function applyChange(
 }
 
 export async function listOrganizations(now: Date = new Date()): Promise<AdminOrgRow[]> {
-  await requireSuperAdmin();
+  await requirePlatform("org.view");
   return (await loadRows(now)).map(({ row }) => row);
 }
 
 export async function getOrganization(id: string, now: Date = new Date()): Promise<AdminOrgDetail> {
-  await requireSuperAdmin();
+  await requirePlatform("org.view");
   const organizationId = await existingOrgId(id);
   const [[found], memberships] = await Promise.all([
     loadRows(now, organizationId),
@@ -194,14 +204,15 @@ export async function getOrganization(id: string, now: Date = new Date()): Promi
 
 /**
  * Puts the organization on a paid plan, ending any trial. A `freeReason` makes the
- * account free, and null makes it a paying one.
+ * account free, and null makes it a paying one. Only a role with `plan.free` may
+ * do that, or change an account that is free.
  */
 export async function changePlan(
   id: string,
   planKey: (typeof PAID_PLANS)[number],
   freeReason: string | null,
 ): Promise<{ error?: string }> {
-  const admin = await requireSuperAdmin();
+  const admin = await requirePlatform("plan.change");
   const organizationId = await existingOrgId(id);
   if (!PAID_PLANS.includes(planKey)) return { error: "Choose Starter, Growth or Enterprise." };
 
@@ -213,11 +224,18 @@ export async function changePlan(
   }
 
   const paid = { planKey, status: "ACTIVE" as const, trialEndsAt: null, freeReason: reason };
+  const mayChangeFree = platformCan(admin.platformRole, "plan.free");
+  const refused = { error: "Only an Owner can change a free account." };
+  let isRefused = false;
   await applyChange(admin.id, organizationId, "platform.plan.change", async (tx) => {
     const previous = await tx.subscription.findUnique({
       where: { organizationId },
       select: { planKey: true, status: true, freeReason: true },
     });
+    if (!mayChangeFree && (reason !== null || previous?.freeReason)) {
+      isRefused = true;
+      return null;
+    }
     // The form opens on the stored values, so it can be saved with nothing changed.
     // Only a trial has an end date, so an ACTIVE subscription has none to clear.
     if (
@@ -227,11 +245,27 @@ export async function changePlan(
     ) {
       return null;
     }
-    await tx.subscription.upsert({
-      where: { organizationId },
-      create: { organizationId, ...paid },
-      update: paid,
-    });
+    if (mayChangeFree) {
+      await tx.subscription.upsert({
+        where: { organizationId },
+        create: { organizationId, ...paid },
+        update: paid,
+      });
+    } else if (previous) {
+      // Not being free is part of the write, so an account made free since it was
+      // read stays free.
+      const { count } = await tx.subscription.updateMany({
+        where: { organizationId, freeReason: null },
+        data: paid,
+      });
+      if (count === 0) {
+        isRefused = true;
+        return null;
+      }
+    } else {
+      // Fails, rather than overwrites, when a subscription has appeared since.
+      await tx.subscription.create({ data: { organizationId, ...paid } });
+    }
     return {
       planKey,
       previousPlanKey: previous?.planKey ?? null,
@@ -242,18 +276,24 @@ export async function changePlan(
       previouslyFree: Boolean(previous?.freeReason),
     };
   });
-  return {};
+  return isRefused ? refused : {};
 }
 
 /**
  * Moves the trial end to the end of `endDate` (`YYYY-MM-DD`, UTC). A trial still
- * running is never shortened.
+ * running is never shortened, and only a role with `trial.extendFreely` may
+ * choose a date past `latestCappedTrialDate`.
  */
 export async function extendTrial(id: string, endDate: string): Promise<{ error?: string }> {
-  const admin = await requireSuperAdmin();
+  const admin = await requirePlatform("trial.extend");
   const organizationId = await existingOrgId(id);
+  const now = new Date();
   const trialEndsAt = endOfDay(endDate);
-  if (!trialEndsAt || trialEndsAt <= new Date()) return { error: "Choose today or a later date." };
+  if (!trialEndsAt || trialEndsAt <= now) return { error: "Choose today or a later date." };
+  const latest = platformCan(admin.platformRole, "trial.extendFreely")
+    ? null
+    : latestCappedTrialDate(now);
+  if (latest && endDate > latest) return { error: `Choose a date no later than ${latest} (UTC).` };
 
   const extended = await applyChange(admin.id, organizationId, "platform.trial.extend", async (tx) => {
     // The status and the current end are part of the write, so neither a plan change
@@ -279,12 +319,14 @@ export async function extendTrial(id: string, endDate: string): Promise<{ error?
     return { error: "This organization is not on trial." };
   }
   const until = current.trialEndsAt.toISOString().slice(0, 10);
-  return { error: `The trial already runs until ${until} (UTC). Choose that date or a later one.` };
+  const running = `The trial already runs until ${until} (UTC).`;
+  // Past its limit, there is no date a capped role could choose instead.
+  return { error: latest && until > latest ? running : `${running} Choose that date or a later one.` };
 }
 
 /** Suspending twice keeps the first date and logs once. */
 export async function suspendOrganization(id: string): Promise<{ error?: string }> {
-  const admin = await requireSuperAdmin();
+  const admin = await requirePlatform("org.suspend");
   const organizationId = await existingOrgId(id);
   await applyChange(admin.id, organizationId, "platform.org.suspend", async (tx) => {
     const { count } = await tx.organization.updateMany({
@@ -297,7 +339,7 @@ export async function suspendOrganization(id: string): Promise<{ error?: string 
 }
 
 export async function reactivateOrganization(id: string): Promise<{ error?: string }> {
-  const admin = await requireSuperAdmin();
+  const admin = await requirePlatform("org.suspend");
   const organizationId = await existingOrgId(id);
   await applyChange(admin.id, organizationId, "platform.org.reactivate", async (tx) => {
     const { count } = await tx.organization.updateMany({

@@ -7,10 +7,12 @@ import { UnauthorizedError, NotFoundError } from "@/lib/errors";
 const requireUserMock = vi.fn();
 const resolveActiveOrgMock = vi.fn();
 const listActiveOrgsMock = vi.fn();
+const supportOrgIdMock = vi.fn();
 vi.mock("@/lib/auth/context", () => ({
   requireUser: () => requireUserMock(),
   resolveActiveOrg: () => resolveActiveOrgMock(),
   listActiveOrgs: () => listActiveOrgsMock(),
+  supportOrgId: () => supportOrgIdMock(),
 }));
 
 const getAccessStateMock = vi.fn<() => Promise<AccessState>>();
@@ -36,7 +38,8 @@ async function loadPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  requireUserMock.mockResolvedValue({ id: "u1", email: "o@example.test", isSuperAdmin: false });
+  requireUserMock.mockResolvedValue({ id: "u1", email: "o@example.test", platformRole: null });
+  supportOrgIdMock.mockResolvedValue(null);
   resolveActiveOrgMock.mockResolvedValue({ organizationId: suspended.id, role: "OWNER" });
   listActiveOrgsMock.mockResolvedValue([suspended, other]);
   getAccessStateMock.mockResolvedValue("suspended");
@@ -64,9 +67,15 @@ describe("/blocked", () => {
     await expect(loadPage()).rejects.toThrow("REDIRECT:/dashboard");
   });
 
-  it("sends a super admin to /dashboard", async () => {
-    requireUserMock.mockResolvedValue({ id: "u1", email: "a@example.test", isSuperAdmin: true });
+  it("sends a support visit to /dashboard", async () => {
+    supportOrgIdMock.mockResolvedValue(other.id);
     await expect(loadPage()).rejects.toThrow("REDIRECT:/dashboard");
+  });
+
+  it("keeps a platform admin with no open account on their own blocked one", async () => {
+    requireUserMock.mockResolvedValue({ id: "u1", email: "a@example.test", platformRole: "OWNER" });
+    render(await loadPage());
+    expect(screen.getByText("This account is suspended.")).toBeTruthy();
   });
 
   it("sends a signed out visitor to /login", async () => {

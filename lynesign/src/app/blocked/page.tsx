@@ -1,6 +1,11 @@
 import { redirect } from "next/navigation";
 
-import { requireUser, resolveActiveOrg, listActiveOrgs } from "@/lib/auth/context";
+import {
+  requireUser,
+  resolveActiveOrg,
+  listActiveOrgs,
+  supportOrgId,
+} from "@/lib/auth/context";
 import { getAccessState } from "@/lib/access";
 import { UnauthorizedError, NotFoundError } from "@/lib/errors";
 import { signOutAction } from "@/app/(auth)/actions";
@@ -11,7 +16,7 @@ import { Button } from "@/components/ui/button";
  * Where a suspended organization, or one whose trial has ended, lands. It sits
  * outside the `(app)` group so that `requireOrg`'s redirect here cannot loop,
  * and it leaves by the same rule that sent the request: anyone who is not
- * blocked goes to the dashboard.
+ * blocked, including a support visit, goes to the dashboard.
  */
 export default async function BlockedPage() {
   let user: Awaited<ReturnType<typeof requireUser>>;
@@ -25,7 +30,7 @@ export default async function BlockedPage() {
     throw e;
   }
 
-  const state = user.isSuperAdmin ? "active" : await getAccessState(organizationId);
+  const state = (await supportOrgId(user)) ? "active" : await getAccessState(organizationId);
   if (state === "active") redirect("/dashboard");
 
   const orgs = await listActiveOrgs(user.id);

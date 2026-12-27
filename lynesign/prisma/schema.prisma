@@ -15,6 +15,13 @@ enum Role {
   VIEWER
 }
 
+/// LyneSign's own team. Separate from `Role`, which is what a customer's members have.
+enum PlatformRole {
+  OWNER
+  MANAGER
+  SUPPORT
+}
+
 enum MembershipStatus {
   ACTIVE
   SUSPENDED
@@ -65,20 +72,23 @@ enum MediaJobStatus {
 }
 
 model User {
-  id                String    @id @default(cuid())
-  email             String    @unique
+  id                String        @id @default(cuid())
+  email             String        @unique
   name              String?
   hashedPassword    String?
-  emailVerified     DateTime? @db.Timestamptz(3)
-  mustResetPassword Boolean   @default(false)
-  isSuperAdmin      Boolean   @default(false)
-  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  emailVerified     DateTime?     @db.Timestamptz(3)
+  mustResetPassword Boolean       @default(false)
+  platformRole      PlatformRole?
+  /// Set when a team member is removed. The role stays, so history still resolves.
+  platformRemovedAt DateTime?     @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
   accounts             Account[]
   sessions             Session[]
   memberships          Membership[]
   invitationsSent      Invitation[]   @relation("InvitedBy")
+  teamInvitationsSent  PlatformInvitation[]
   uploadedMedia        MediaAsset[]   @relation("MediaUploader")
   createdPlaylists     Playlist[]     @relation("PlaylistCreator")
   createdCampaigns     Campaign[]     @relation("CampaignCreator")
@@ -143,6 +153,23 @@ model Invitation {
   invitedBy    User         @relation("InvitedBy", fields: [invitedByUserId], references: [id])
 
   @@index([organizationId])
+  @@index([email])
+}
+
+/// An invitation to LyneSign's own team. It belongs to no organization, so it is
+/// not a tenant model.
+model PlatformInvitation {
+  id              String       @id @default(cuid())
+  email           String
+  role            PlatformRole
+  token           String       @unique
+  expiresAt       DateTime     @db.Timestamptz(3)
+  acceptedAt      DateTime?    @db.Timestamptz(3)
+  invitedByUserId String
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+
+  invitedBy User @relation(fields: [invitedByUserId], references: [id])
+
   @@index([email])
 }
 

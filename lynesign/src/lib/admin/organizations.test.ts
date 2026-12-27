@@ -1,10 +1,11 @@
 /**
- * The platform admin's view across organizations: only a super admin may read or
+ * The platform admin's view across organizations: only the platform team may read or
  * change anything here, and every input is treated as hostile.
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { randomUUID } from "node:crypto";
+import type { PlatformRole } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { seedPlans } from "@/test/helpers/db";
 import { makeOrg } from "@/test/helpers/orgs";
@@ -14,14 +15,25 @@ import {
   changePlan,
   extendTrial,
   getOrganization,
+  latestCappedTrialDate,
   listOrganizations,
   reactivateOrganization,
   suspendOrganization,
 } from "@/lib/admin/organizations";
 
-const authState: { user: { id: string; email: string; isSuperAdmin: boolean } | null } = { user: null };
+const authState: {
+  user: { id: string; email: string; platformRole: PlatformRole | null } | null;
+  /** Reads the role from the `User` row on every call, as the database session does. */
+  readsRole: boolean;
+} = { user: null, readsRole: false };
 vi.mock("@/lib/auth/session", () => ({
-  getServerAuth: async () => (authState.user ? { user: authState.user } : null),
+  getServerAuth: async () => {
+    const { user, readsRole } = authState;
+    if (!user) return null;
+    if (!readsRole) return { user };
+    const { platformRole } = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    return { user: { ...user, platformRole } };
+  },
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
@@ -50,11 +62,11 @@ const logged = async (organizationId: string) =>
     ({ metadata }) => metadata,
   );
 
-async function signInAdmin() {
+async function signInAdmin(platformRole: PlatformRole = "OWNER") {
   const admin = await prisma.user.create({
-    data: { email: `admin-${randomUUID()}@example.test`, isSuperAdmin: true },
+    data: { email: `admin-${randomUUID()}@example.test`, platformRole },
   });
-  authState.user = { id: admin.id, email: admin.email, isSuperAdmin: true };
+  authState.user = { id: admin.id, email: admin.email, platformRole };
   return admin;
 }
 
@@ -71,6 +83,7 @@ const calls = (id: string): [string, () => Promise<unknown>][] => [
 beforeAll(seedPlans);
 beforeEach(() => {
   authState.user = null;
+  authState.readsRole = false;
 });
 
 describe("the guard", () => {
@@ -104,7 +117,7 @@ describe("the guard", () => {
 
   it("answers not found to a signed-in normal user, and writes nothing", async () => {
     await expectAllRefused("NOT_FOUND", (ownerId) => {
-      authState.user = { id: ownerId, email: "owner@example.test", isSuperAdmin: false };
+      authState.user = { id: ownerId, email: "owner@example.test", platformRole: null };
     });
   });
 
@@ -397,7 +410,7 @@ describe("changing an account", () => {
   ])("does not keep %s it cannot record", async (_label, make, change, subscription, suspendedAt) => {
     const { org } = await make();
     // Postgres rejects a NUL byte in text, so with this admin id the log entry, and only it, fails.
-    authState.user = { id: "admin\u0000", email: "admin@example.test", isSuperAdmin: true };
+    authState.user = { id: "admin\u0000", email: "admin@example.test", platformRole: "OWNER" };
 
     await expect(change(org.id)).rejects.toThrow();
 
@@ -521,5 +534,165 @@ describe("free accounts", () => {
       { free: true, freeReason: "Charity", previouslyFree: true },
       { free: false, freeReason: null, previouslyFree: true },
     ]);
+  });
+});
+
+describe("admin roles", () => {
+  const FREE_REFUSED = { error: "Only an Owner can change a free account." };
+
+  /** A date `days` after the last one a capped role may choose. */
+  const pastCap = (days: number) =>
+    new Date(Date.parse(latestCappedTrialDate(new Date())) + days * DAY_MS).toISOString().slice(0, 10);
+
+  const freeOrg = async () => {
+    const { org } = await makeOrg();
+    await prisma.subscription.create({
+      data: { organizationId: org.id, planKey: "GROWTH", status: "ACTIVE", freeReason: "Non-profit" },
+    });
+    return org;
+  };
+
+  /** The exports each role is refused. It may call all the others. */
+  const REFUSED: [PlatformRole, string[]][] = [
+    ["OWNER", []],
+    ["MANAGER", []],
+    ["SUPPORT", ["changePlan", "suspendOrganization", "reactivateOrganization"]],
+  ];
+
+  it.each(REFUSED)("each role may call only what its row allows: %s", async (role, refused) => {
+    await signInAdmin(role);
+    for (const [name] of calls("")) {
+      // An organization of its own, on which the call has something to do.
+      const { org } = await makeOrg({
+        suspendedAt: name === "reactivateOrganization" ? new Date() : undefined,
+        subscription: { planKey: "TRIAL", status: "TRIALING", trialEndsAt: new Date(Date.now() + DAY_MS) },
+      });
+      const call = new Map(calls(org.id)).get(name)!;
+      const entries = () => prisma.auditLog.count({ where: { organizationId: org.id } });
+
+      if (refused.includes(name)) {
+        await expect(call(), name).rejects.toThrow("NOT_FOUND");
+        expect(await entries(), name).toBe(0);
+      } else {
+        await expect(call(), name).resolves.not.toHaveProperty("error");
+        expect(await entries(), name).toBe(/^(list|get)/.test(name) ? 0 : 1);
+      }
+    }
+  });
+
+  it("a manager cannot make an account free", async () => {
+    await signInAdmin("MANAGER");
+    const end = new Date(Date.now() + 7 * DAY_MS);
+    const { org: trial } = await trialOrg(end);
+    const { org: bare } = await makeOrg();
+
+    for (const { id } of [trial, bare]) {
+      await expect(changePlan(id, "GROWTH", "Charity")).resolves.toEqual(FREE_REFUSED);
+      expect(await logged(id)).toEqual([]);
+    }
+
+    expect(await subscriptionOf(trial.id)).toMatchObject({
+      planKey: "TRIAL",
+      status: "TRIALING",
+      trialEndsAt: end,
+      freeReason: null,
+    });
+    expect(await subscriptionOf(bare.id)).toBeNull();
+  });
+
+  it("a manager cannot change or end a free account", async () => {
+    await signInAdmin("MANAGER");
+    const org = await freeOrg();
+    const before = await subscriptionOf(org.id);
+
+    for (const [planKey, reason] of [
+      ["GROWTH", "Non-profit"],
+      ["STARTER", "Non-profit"],
+      ["GROWTH", "Charity"],
+      ["GROWTH", null],
+      ["STARTER", null],
+    ] as const) {
+      await expect(changePlan(org.id, planKey, reason), `${planKey} ${reason}`).resolves.toEqual(
+        FREE_REFUSED,
+      );
+    }
+
+    expect(await subscriptionOf(org.id)).toEqual(before);
+    expect(await logged(org.id)).toEqual([]);
+  });
+
+  it("a manager does not undo an account made free while saving", async () => {
+    await signInAdmin("MANAGER");
+    const { org } = await makeOrg({ subscription: { planKey: "GROWTH", status: "ACTIVE" } });
+
+    let save!: Promise<{ error?: string }>;
+    await prisma.$transaction(async (tx) => {
+      await tx.subscription.update({
+        where: { organizationId: org.id },
+        data: { freeReason: "Non-profit" },
+      });
+      // Reads the row as it was, and can write only once this transaction ends.
+      save = changePlan(org.id, "STARTER", null);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+
+    await expect(save).resolves.toEqual(FREE_REFUSED);
+    expect(await subscriptionOf(org.id)).toMatchObject({ planKey: "GROWTH", freeReason: "Non-profit" });
+    expect(await logged(org.id)).toEqual([]);
+  });
+
+  it("gives the last capped trial date as 30 days from today in UTC", () => {
+    expect(latestCappedTrialDate(new Date("2026-12-27T00:00:00.000Z"))).toBe("2027-01-26");
+    expect(latestCappedTrialDate(new Date("2026-12-27T23:59:59.999Z"))).toBe("2027-01-26");
+  });
+
+  it.each(["SUPPORT", "MANAGER"] as const)(
+    "support and manager can extend to the cap and no further: %s",
+    async (role) => {
+      await signInAdmin(role);
+      const end = new Date(Date.now() + 7 * DAY_MS);
+      const { org } = await trialOrg(end);
+      const latest = latestCappedTrialDate(new Date());
+
+      await expect(extendTrial(org.id, pastCap(1))).resolves.toEqual({
+        error: `Choose a date no later than ${latest} (UTC).`,
+      });
+      expect((await subscriptionOf(org.id))!.trialEndsAt).toEqual(end);
+      expect(await logged(org.id)).toEqual([]);
+
+      await expect(extendTrial(org.id, latest)).resolves.toEqual({});
+      expect(await logged(org.id)).toEqual([{ trialEndsAt: latest }]);
+    },
+  );
+
+  it("the owner can extend past the cap", async () => {
+    await signInAdmin();
+    const { org } = await trialOrg();
+
+    await expect(extendTrial(org.id, pastCap(335))).resolves.toEqual({});
+    expect(await logged(org.id)).toEqual([{ trialEndsAt: pastCap(335) }]);
+  });
+
+  it("does not ask a capped role for a later date than it may choose", async () => {
+    await signInAdmin("SUPPORT");
+    const { org } = await trialOrg(new Date(`${pastCap(30)}T23:59:59.999Z`));
+
+    await expect(extendTrial(org.id, day(5))).resolves.toEqual({
+      error: `The trial already runs until ${pastCap(30)} (UTC).`,
+    });
+  });
+
+  it("a lowered role is refused at once", async () => {
+    const admin = await signInAdmin("MANAGER");
+    authState.readsRole = true;
+    const { org: first } = await makeOrg();
+    const { org: second } = await makeOrg();
+    await expect(suspendOrganization(first.id)).resolves.toEqual({});
+
+    await prisma.user.update({ where: { id: admin.id }, data: { platformRole: "SUPPORT" } });
+
+    await expect(suspendOrganization(second.id)).rejects.toThrow("NOT_FOUND");
+    expect(await getAccessState(second.id)).toBe("active");
+    expect(await logged(second.id)).toEqual([]);
   });
 });

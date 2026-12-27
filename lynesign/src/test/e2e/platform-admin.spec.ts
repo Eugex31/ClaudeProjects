@@ -54,7 +54,7 @@ test("suspend, reactivate, free and open a customer's account", async ({
     data: {
       email: adminEmail,
       name: "Platform Admin",
-      isSuperAdmin: true,
+      platformRole: "OWNER",
       hashedPassword: await hashPassword(adminPassword),
       emailVerified: new Date(),
     },
@@ -102,7 +102,7 @@ test("suspend, reactivate, free and open a customer's account", async ({
   // --- Open the account, then leave -------------------------------------------
   await admin.getByRole("button", { name: "Open", exact: true }).click();
   await admin.waitForURL("**/dashboard");
-  const banner = admin.getByText(`You are in ${orgName} as LyneSign support.`);
+  const banner = admin.getByText(`You are in ${orgName} as LyneSign Owner.`);
   await expect(banner).toBeVisible();
 
   await admin.goto("/screens");

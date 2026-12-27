@@ -109,13 +109,14 @@ no JWT session anywhere.
 One module, `src/lib/rbac`, is the single gate.
 
 - **Roles.** `OWNER`, `ADMIN`, `MANAGER`, `CONTENT_MANAGER`, `VIEWER`, ranked by
-  `ROLE_RANK`. `User.isSuperAdmin` is a separate platform-operator flag, not a role.
+  `ROLE_RANK`. `User.platformRole` is a separate role on LyneSign's own team, not one of
+  these: see [Platform admin](#platform-admin).
 - **The policy table.** `src/lib/rbac/policy.ts` is a plain `Record<Action, Role[]>` map
   covering twenty actions across org, member, location, screen, billing, audit and player
   domains. It is reviewable in one place and unit-tested exhaustively.
 - **`can(actor, action)` / `assertCan(...)`.** The `Actor` is a discriminated union. A
-  `user` actor is allowed if `isSuperAdmin`, otherwise if its role appears in
-  `POLICY[action]`. A `screen` actor (the non-human `SCREEN` principal, authenticated by
+  `user` actor is allowed only if its role appears in `POLICY[action]`, and no platform role
+  bypasses that. A `screen` actor (the non-human `SCREEN` principal, authenticated by
   device token rather than a session) is allowed only the `player.sync` action.
 - **Server is the gate.** Server actions and route handlers call `assertCan` before any
   mutation and throw a typed `ForbiddenError`. The UI uses the same table to hide
@@ -125,8 +126,9 @@ Request context lives in `src/lib/auth/context.ts`: `requireUser`, `requireOrg` 
 `requireRole` resolve the session. The last two validate the active `organizationId`
 against the user's `Membership` rows (a client-supplied org id is never trusted) and return
 `{ user, organizationId, role, db, actor, supportVisit }` where `db` is the tenant-scoped
-client. The one exception to membership is a super admin's support visit, which
-`supportVisit` marks: see [Platform admin](#platform-admin).
+client. A signed-out request is sent to `/login` by the last two. The one exception to
+membership is a team member's support visit, which `supportVisit` marks: see
+[Platform admin](#platform-admin).
 
 ## Multi-tenancy
 
@@ -227,8 +229,8 @@ cross-organization. The sanctioned importers, with a reason each, are listed in 
 comment at the top of `src/lib/db/root.ts`; in summary they are the Auth.js adapter and
 session code, `lib/auth/context.ts` (the bootstrap membership lookup that decides the
 scope), `lib/access` (one organization's access state), `lib/admin/organizations` (the
-platform admin's reads and writes across organizations, super admins only),
-`lib/plan-limits`, `lib/audit` (its unscoped fallback), `lib/email`, `lib/slug`,
+platform admin's reads and writes across organizations, team members only),
+`lib/platform/team` (LyneSign's own team, Owners only), `lib/plan-limits`, `lib/audit` (its unscoped fallback), `lib/email`, `lib/slug`,
 the `(auth)` server actions, the device-token player auth and routes, the health probe,
 the `(app)` layout / settings / billing / users call sites that pass a validated
 `ctx.organizationId`, the worker jobs, and `scripts/` plus `prisma/` tooling and tests.
@@ -904,11 +906,67 @@ proxy that it cuts, with the page in a real browser.
 
 ## Platform admin
 
-`/admin` lists every organization and lets a super admin (`User.isSuperAdmin`) change its
-plan, make it free, extend its trial, suspend, reactivate and open it. Anyone else signed
-in gets "not found". Design: [`specs/2026-12-27-platform-admin-design.md`](specs/2026-12-27-platform-admin-design.md).
-Before deploying it over existing data, follow the upgrade note in the Deploying section of the
+`/admin` lists every organization. From there LyneSign's own team can change an account's
+plan, make it free, extend its trial, suspend, reactivate and open it, each as far as their
+admin role allows. Anyone else signed in gets "not found". Designs:
+[`specs/2026-12-27-platform-admin-design.md`](specs/2026-12-27-platform-admin-design.md) and
+[`specs/2026-12-27-admin-team-design.md`](specs/2026-12-27-admin-team-design.md).
+Before deploying it over existing data, follow the upgrade notes in the Deploying section of the
 [README](../README.md#deploying).
+
+**Admin roles.** `User.platformRole` is `OWNER`, `MANAGER` or `SUPPORT`, and null for everyone
+who is not on the team. What each may do is one table, `src/lib/platform/permissions.ts`:
+
+| What | Permission | Owner | Manager | Support |
+| --- | --- | --- | --- | --- |
+| See all organizations | `org.view` | Yes | Yes | Yes |
+| Open a customer's account | `org.open` | Yes | Yes | Yes |
+| Manage content in that account | customer role | Yes | Yes | Yes |
+| Manage its users and settings | customer role | Yes | Yes | No |
+| Extend a trial | `trial.extend` | Yes | Yes | Yes |
+| Extend it past 30 days from today | `trial.extendFreely` | Yes | No | No |
+| Change a plan | `plan.change` | Yes | Yes | No |
+| Suspend and reactivate | `org.suspend` | Yes | Yes | No |
+| Make an account free, or change a free one | `plan.free` | Yes | No | No |
+| Manage the admin team | `team.manage` | Yes | No | No |
+
+Every read and action calls `requirePlatform(permission)`, or checks `platformCan` for the
+limits inside one (`lib/admin/organizations`, `lib/platform/team`). The pages show only the
+controls the role can use, which is never the enforcement point.
+
+Inside an open account the customer's own role rules apply. `VISIT_ROLE` gives an Owner the
+customer role `OWNER`, a Manager `ADMIN` and Support `MANAGER`. So a Manager cannot grant the
+customer's owner role, delete the organization or manage its billing, and Support cannot manage
+users or settings or delete locations. Manage content covers media, playlists, canvases,
+campaigns, schedules and what each screen plays, including deleting. The admin role gives
+nothing outside an open account.
+
+**The admin team.** `/admin/team` is for an Owner only (`src/lib/platform/team.ts`).
+
+- **Invite.** An email and a role make a `PlatformInvitation`, kept apart from the customers'
+  `Invitation` because it belongs to no organization. The link is emailed, can be copied from
+  the page and lasts 7 days. Inviting the address again replaces it, and it can be cancelled.
+- **Accept.** `/team-invite/[token]` takes a name and a password, signs out whoever was signed
+  in on that browser and lands on `/admin`.
+- **Change role.** Takes effect on the person's next request, since the session reads the role
+  from the database each time.
+- **Remove.** Sets `platformRemovedAt` and clears the password, sessions, reset links and
+  invitations to their address, and logs the end of any visit. Their record stays, so history
+  still resolves, and inviting them again restores them.
+- **Owners.** The last Owner cannot be removed or demoted, and nobody can remove themselves.
+  Removing or demoting an Owner cancels every open invitation, as they have seen the links, so
+  send those again. Changes lock the active Owners (`lockActiveOwners`), so they happen one at
+  a time.
+- **Separate accounts.** An address with a customer account cannot be invited to the team, and
+  a team member's address, present or removed, cannot be invited into a customer's account.
+- **Record.** `team.invite`, `team.invite.cancel`, `team.accept`, `team.role` and `team.remove`
+  are logged with no organization.
+
+**Existing data.** The migration `20261227140000_platform_roles` replaces the old
+`User.isSuperAdmin` flag with `platformRole` and turns existing super admins into Owners;
+`20261227150000_platform_invitations` adds the invitation table. Both must be applied on deploy
+(`prisma migrate deploy`). `db:seed` creates its Owner only while the platform has no active
+Owner, so running it again never restores a removed or demoted person.
 
 **Access states.** `accessState` (`src/lib/access/state.ts`) answers `suspended`
 (`Organization.suspendedAt` is set), `trialEnded` (a `TRIALING` subscription past its
@@ -930,15 +988,16 @@ organization's own log, so nothing a member sees may show that metadata.
 - `GET /api/player/sync` answers `source: "none"`, so its screens show the logo. Pairing,
   heartbeats and play records carry on.
 
-A super admin is never refused by the web app, so a blocked account can still be opened.
+A support visit is never refused by the web app, so all three roles can open a blocked account.
 
 **The support cookie.** Open sets `lynesign_support_org`, an `HttpOnly` cookie that lasts
 for the browser session. `supportOrgId` (`src/lib/auth/context.ts`) honours it only for a
-super admin, checked against the database on each request, and only when the organization
-exists. The request then acts there as `OWNER`, with no membership. Leave, sign out,
-switching organization and opening another account end the visit. Account changes, open and
-leave are written to the organization's `AuditLog`, and its recent activity labels a super
-admin who is not a member as "LyneSign support".
+team member, checked against the database on each request, and only when the organization
+exists. The request then acts there as the customer role above, with no membership, and the
+banner names the admin role. Leave, sign out, switching organization and opening another
+account end the visit. Account changes, open and leave are written to the organization's
+`AuditLog`, and its recent activity labels every team member who is not a member of it, present
+or removed, as "LyneSign support".
 
 **Tabs left open.** The visit and the active organization are each one cookie for the whole
 browser. A server action that creates a row without naming an existing one of the organization
@@ -958,8 +1017,8 @@ an existing row already miss it through the tenant client.
 | `EMAIL_FROM` | From address for outbound mail | |
 | `DISPLAYMONKEY_MSSQL_URL` | Display Monkey SQL Server source | Read only by `scripts/migrate-displaymonkey.ts`, never by the app runtime. |
 | `DATABASE_POOL_MAX` | `pg` pool size | Optional, defaults to 10. Must parse as a positive integer; a non-numeric value throws at startup rather than silently falling back. |
-| `SEED_SUPERADMIN_EMAIL` | Super-admin address for `db:seed` | Optional, defaults to `admin@lynesign.local`. |
-| `SEED_SUPERADMIN_PASSWORD` | Super-admin password for `db:seed` | Required when `NODE_ENV=production`; without it the seed skips the super admin instead of using the dev default. |
+| `SEED_SUPERADMIN_EMAIL` | Platform Owner address for `db:seed` | Optional, defaults to `admin@lynesign.local`. |
+| `SEED_SUPERADMIN_PASSWORD` | Platform Owner password for `db:seed` | Required when `NODE_ENV=production`; without it the seed skips the Owner instead of using the dev default. |
 | `E2E_BUILD` | Set by the Playwright web server only | Switches `next.config.ts` off `output: "standalone"` so `next start` works. |
 | `STORAGE_ENDPOINT` | S3-compatible endpoint URL | Set for MinIO (local dev, test, CI); unset for real AWS S3. Its presence also switches the client to path-style addressing. |
 | `STORAGE_REGION` | S3 region | Defaults to `us-east-1`. |

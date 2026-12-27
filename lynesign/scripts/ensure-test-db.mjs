@@ -7,7 +7,7 @@
 //   1. ensure the local cluster is running (delegates to dev-db.mjs start),
 //   2. CREATE DATABASE lynesign_test OWNER lynesign_app  (if absent),
 //   3. prisma migrate deploy  against the test URL,
-//   4. seed the 4 plans + the platform super admin against the test URL.
+//   4. seed the 4 plans + the platform Owner against the test URL.
 //
 // Steps 3 and 4 set DATABASE_URL through the child process environment rather
 // than an inline `VAR=value cmd` prefix, because that shell syntax does not
@@ -95,7 +95,7 @@ async function main() {
     DATABASE_URL: TEST_DATABASE_URL,
   });
 
-  // 4. Reference data (4 plans + super admin), same seed the dev DB uses.
+  // 4. Reference data (4 plans + platform Owner), same seed the dev DB uses.
   run("npx", ["--no-install", "tsx", "prisma/seed.ts"], {
     DATABASE_URL: TEST_DATABASE_URL,
   });

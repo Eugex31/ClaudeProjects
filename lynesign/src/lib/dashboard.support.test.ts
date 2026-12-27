@@ -1,5 +1,5 @@
 /**
- * What a super admin does inside an account is logged under their own id, and the
+ * What a platform admin does inside an account is logged under their own id, and the
  * customer has never heard of them. Recent activity marks those entries.
  */
 
@@ -16,9 +16,13 @@ beforeAll(seedPlans);
 
 const growth = { subscription: { planKey: "GROWTH", status: "ACTIVE" } } as const;
 
-function makeSuperAdmin() {
+function makePlatformAdmin(platformRemovedAt: Date | null = null) {
   return prisma.user.create({
-    data: { email: `admin-${randomUUID()}@example.test`, isSuperAdmin: true },
+    data: {
+      email: `admin-${randomUUID()}@example.test`,
+      platformRole: "SUPPORT",
+      platformRemovedAt,
+    },
   });
 }
 
@@ -36,17 +40,24 @@ async function bySupport(
 }
 
 describe("recent activity by LyneSign support", () => {
-  it("marks an entry by a super admin who is not a member", async () => {
+  it("marks an entry by a platform admin who is not a member", async () => {
     const { org } = await makeOrg(growth);
-    const admin = await makeSuperAdmin();
+    const admin = await makePlatformAdmin();
 
     expect(await bySupport(org.id, admin.id)).toBe(true);
+  });
+
+  it("still marks them once they are removed from the team", async () => {
+    const { org } = await makeOrg(growth);
+    const removed = await makePlatformAdmin(new Date());
+
+    expect(await bySupport(org.id, removed.id)).toBe(true);
   });
 
   it("looks at membership of this organization only", async () => {
     const { org } = await makeOrg(growth);
     const { org: other } = await makeOrg(growth);
-    const admin = await makeSuperAdmin();
+    const admin = await makePlatformAdmin();
     await prisma.membership.create({
       data: { userId: admin.id, organizationId: other.id, role: "OWNER" },
     });
@@ -61,7 +72,7 @@ describe("recent activity by LyneSign support", () => {
     expect(await bySupport(org.id, owner.id)).toBe(false);
   });
 
-  it("does not mark someone who has left and is not a super admin", async () => {
+  it("does not mark someone who has left and is not on the platform team", async () => {
     const { org } = await makeOrg(growth);
     const { owner: stranger } = await makeOrg(growth);
 

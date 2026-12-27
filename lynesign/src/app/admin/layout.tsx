@@ -1,4 +1,5 @@
-import { requireSuperAdmin } from "@/lib/auth/context";
+import { requirePlatform } from "@/lib/auth/context";
+import { platformCan } from "@/lib/platform/permissions";
 import { AppShell } from "@/components/app/app-shell";
 
 /**
@@ -7,11 +8,16 @@ import { AppShell } from "@/components/app/app-shell";
  * themselves; this guard keeps the chrome from anyone else.
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireSuperAdmin();
+  const user = await requirePlatform("org.view");
 
   return (
     <AppShell
-      nav={[{ href: "/admin", label: "Organizations", icon: "dashboard" }]}
+      nav={[
+        { href: "/admin", label: "Organizations", icon: "dashboard" },
+        ...(platformCan(user.platformRole, "team.manage")
+          ? [{ href: "/admin/team", label: "Team", icon: "users" }]
+          : []),
+      ]}
       orgs={[]}
       user={{ email: user.email }}
     >
