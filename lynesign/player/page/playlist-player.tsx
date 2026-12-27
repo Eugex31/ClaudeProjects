@@ -39,6 +39,8 @@ function fitFor(box: Element, width: number, height: number): Fit {
   return Math.max(stretch, 1 / stretch) <= MAX_STRETCH ? "fill" : "contain";
 }
 
+const LOGO_URL = new URL("../../public/logo.png", import.meta.url).href;
+
 export function IdleScreen(): React.JSX.Element {
   return (
     <div
@@ -50,12 +52,19 @@ export function IdleScreen(): React.JSX.Element {
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: "#000000",
-        color: "#ffffff",
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "5vw",
       }}
     >
-      <span style={{ opacity: 0.25 }}>LyneSign</span>
+      {/* A background, so that the only <img> on screen is one being played. */}
+      <div
+        role="img"
+        aria-label="LyneSign"
+        style={{
+          width: "30vw",
+          height: "40vh",
+          background: `url("${LOGO_URL}") center / contain no-repeat`,
+          opacity: 0.85,
+        }}
+      />
     </div>
   );
 }

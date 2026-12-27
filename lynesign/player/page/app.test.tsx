@@ -170,12 +170,12 @@ describe("App", () => {
     agent.state = "down";
     const view = await open();
 
-    expect(view.getByText("LyneSign")).toBeDefined();
+    expect(view.getByLabelText("LyneSign")).toBeDefined();
     expect((view.container.firstChild as HTMLElement).style.cursor).toBe("none");
 
     agent.state = ready("k0", { kind: "idle" });
     await advance(2000);
-    expect(view.getByText("LyneSign")).toBeDefined();
+    expect(view.getByLabelText("LyneSign")).toBeDefined();
   });
 
   it("tells the agent on each poll whether it shows content or the idle screen", async () => {
@@ -314,14 +314,14 @@ describe("App", () => {
   it("shows the idle screen while nothing on a canvas can be shown", async () => {
     agent.state = canvas("k1", [picture]);
     const view = await open();
-    expect(view.queryByText("LyneSign")).toBeNull();
+    expect(view.queryByLabelText("LyneSign")).toBeNull();
 
     fireEvent.error(view.container.querySelector("img")!);
-    expect(view.getByText("LyneSign")).toBeDefined();
+    expect(view.getByLabelText("LyneSign")).toBeDefined();
 
     await advance(60000);
     fireEvent.load(view.container.querySelector("img")!);
-    expect(view.queryByText("LyneSign")).toBeNull();
+    expect(view.queryByLabelText("LyneSign")).toBeNull();
   });
 
   it("fits the canvas to the window as it is now", async () => {
@@ -341,7 +341,7 @@ describe("App", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     agent.state = ready("k1", { kind: "playlist", items: [null as unknown as ManifestItem] });
     const view = await open();
-    expect(view.getByText("LyneSign")).toBeDefined();
+    expect(view.getByLabelText("LyneSign")).toBeDefined();
 
     agent.state = playlist("k1", [image("a")]);
     await advance(12000);

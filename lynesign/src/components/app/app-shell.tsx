@@ -36,12 +36,10 @@ export interface AppShellProps {
   children: React.ReactNode;
 }
 
-function Wordmark({ as = "h2" }: { as?: "h2" | "div" }) {
-  const Tag = as;
+function Logo() {
   return (
-    <Tag className="font-display text-xl font-bold tracking-tight text-ink">
-      Lyne<span className="text-tan">Sign</span>
-    </Tag>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/logo.png" alt="LyneSign" width={600} height={478} className="mx-auto h-24 w-auto" />
   );
 }
 
@@ -88,7 +86,7 @@ export function AppShell({ nav, orgs, activeOrgId, user, children }: AppShellPro
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-hairline bg-surface px-4 py-5 lg:flex">
         <div className="px-2">
-          <Wordmark as="div" />
+          <Logo />
         </div>
         <div className="mt-6 flex-1 overflow-y-auto">
           <NavSidebar items={nav} />
@@ -110,8 +108,8 @@ export function AppShell({ nav, orgs, activeOrgId, user, children }: AppShellPro
             </SheetTrigger>
             <SheetContent side="left" className="w-72 p-0">
               <SheetHeader className="p-0">
-                <SheetTitle className="px-4 pt-4 font-display text-xl font-bold tracking-tight text-ink">
-                  Lyne<span className="text-tan">Sign</span>
+                <SheetTitle className="px-4 pt-4">
+                  <Logo />
                 </SheetTitle>
               </SheetHeader>
               <div className="px-3 pb-4">

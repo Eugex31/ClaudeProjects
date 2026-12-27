@@ -47,7 +47,7 @@ function mount(items: ManifestItem[], online = true) {
     video: () => one<HTMLVideoElement>("video"),
     frame: () => one<HTMLIFrameElement>("iframe"),
     src: () => one("img, video, iframe")?.getAttribute("src") ?? null,
-    idle: () => within(view.container).queryByText("LyneSign") !== null,
+    idle: () => within(view.container).queryByLabelText("LyneSign") !== null,
     update: (next: ManifestItem[], nextOnline = online) =>
       view.rerender(<PlaylistPlayer items={next} online={nextOnline} onShown={onShown} />),
   };
