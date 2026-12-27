@@ -3,6 +3,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
+import { useReleaseVideo } from "./use-release-video";
 
 import type {
   CanvasManifest,
@@ -502,9 +503,11 @@ function VideoView({
   // A video can freeze without ever reporting an error.
   const [time, setTime] = React.useState(0);
   useStallWatch(false, `${time} ${src}`, fail);
+  const element = useReleaseVideo();
 
   return (
     <video
+      ref={element}
       src={src}
       style={{ ...FILL, objectFit: "contain", backgroundColor: "#000000" }}
       muted

@@ -5,6 +5,7 @@
 
 import * as React from "react";
 
+import { useReleaseVideo } from "../../src/components/player/use-release-video";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 
 /** Seconds for a picture or web page whose duration is not positive. */
@@ -20,6 +21,23 @@ const FILL: React.CSSProperties = {
   height: "100%",
   border: 0,
 };
+
+/** The most a picture or video is stretched out of shape to cover the screen. */
+const MAX_STRETCH = 1.35;
+
+type Fit = "fill" | "contain";
+
+/**
+ * Auto adjustment. Content close to the screen's shape is stretched over all of
+ * it, so there are no bars and nothing is cut off. Content of a very different
+ * shape, such as portrait on a landscape screen, would be deformed, so it is
+ * shown whole instead.
+ */
+function fitFor(box: Element, width: number, height: number): Fit {
+  const stretch = box.clientWidth / box.clientHeight / (width / height);
+  // A size that is not known gives a stretch that fails this test.
+  return Math.max(stretch, 1 / stretch) <= MAX_STRETCH ? "fill" : "contain";
+}
 
 export function IdleScreen(): React.JSX.Element {
   return (
@@ -187,6 +205,7 @@ function Still({ item, onStarted, finish }: ViewProps) {
   const [startedAt, setStartedAt] = React.useState(() =>
     item.kind === "WEB" ? new Date() : null,
   );
+  const [fit, setFit] = React.useState<Fit>("contain");
 
   React.useEffect(() => {
     if (startedAt === null) {
@@ -215,8 +234,12 @@ function Still({ item, onStarted, finish }: ViewProps) {
     <img
       src={item.url}
       alt=""
-      style={{ ...FILL, objectFit: "contain" }}
-      onLoad={() => setStartedAt((current) => current ?? new Date())}
+      style={{ ...FILL, objectFit: fit }}
+      onLoad={(event) => {
+        const picture = event.currentTarget;
+        setFit(fitFor(picture, picture.naturalWidth, picture.naturalHeight));
+        setStartedAt((current) => current ?? new Date());
+      }}
       onError={() => finish(null)}
     />
   );
@@ -233,6 +256,8 @@ function Clip({ item, onStarted, finish }: ViewProps) {
   // Whole seconds of the clip played so far. Read from the video itself, so a
   // clock that is corrected during playback does not matter.
   const [reached, setReached] = React.useState(0);
+  const [fit, setFit] = React.useState<Fit>("contain");
+  const element = useReleaseVideo();
 
   const begin = () => (startedAt.current ??= new Date());
   const played = (seconds: number) => finish({ startedAt: begin(), seconds });
@@ -247,11 +272,16 @@ function Clip({ item, onStarted, finish }: ViewProps) {
 
   return (
     <video
+      ref={element}
       src={item.url}
-      style={{ ...FILL, objectFit: "contain" }}
+      style={{ ...FILL, objectFit: fit }}
       muted
       playsInline
       autoPlay
+      onLoadedMetadata={(event) => {
+        const clip = event.currentTarget;
+        setFit(fitFor(clip, clip.videoWidth, clip.videoHeight));
+      }}
       onPlaying={() => {
         begin();
         onStarted();

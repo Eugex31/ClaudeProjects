@@ -25,6 +25,8 @@ export interface AddMediaAsset {
   name: string;
   kind: AddMediaKind;
   thumbnailUrl: string | null;
+  /** The file of a video that has no thumbnail, so that a frame of it can be shown. */
+  videoUrl?: string | null;
 }
 
 export interface AddMediaDialogProps {
@@ -43,6 +45,33 @@ const KIND_LABEL: Record<AddMediaKind, string> = {
 function KindGlyph({ kind }: { kind: AddMediaKind }) {
   const Icon = kind === "VIDEO" ? Video : kind === "WEB" ? Globe : ImageIcon;
   return <Icon aria-hidden className="size-7 text-muted-foreground" />;
+}
+
+/** The whole picture, or a frame of the video, or the kind's icon when there is neither. */
+function AssetPreview({ asset }: { asset: AddMediaAsset }) {
+  const [unreadable, setUnreadable] = React.useState(false);
+
+  if (asset.thumbnailUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={asset.thumbnailUrl} alt={asset.name} className="size-full object-contain" />
+    );
+  }
+  if (asset.videoUrl && !unreadable) {
+    return (
+      <video
+        // Draws the frame one second in, past a black opening.
+        src={`${asset.videoUrl}#t=1`}
+        preload="metadata"
+        muted
+        playsInline
+        aria-hidden
+        onError={() => setUnreadable(true)}
+        className="size-full object-contain"
+      />
+    );
+  }
+  return <KindGlyph kind={asset.kind} />;
 }
 
 /**
@@ -94,7 +123,7 @@ export function AddMediaDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add media</DialogTitle>
           <DialogDescription>
@@ -107,7 +136,9 @@ export function AddMediaDialog({
             No ready media in this organization yet.
           </p>
         ) : (
-          <div className="grid max-h-[24rem] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
+          // Rows keep their full height. Left alone they shrink to fit the box,
+          // which cuts off each tile's name.
+          <div className="grid max-h-[60vh] auto-rows-max grid-cols-2 gap-3 overflow-y-auto p-0.5 sm:grid-cols-3">
             {assets.map((asset) => {
               const isOn = selected.has(asset.id);
               return (
@@ -123,19 +154,11 @@ export function AddMediaDialog({
                   )}
                 >
                   <span className="flex aspect-video w-full items-center justify-center bg-muted">
-                    {asset.thumbnailUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={asset.thumbnailUrl}
-                        alt={asset.name}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <KindGlyph kind={asset.kind} />
-                    )}
+                    <AssetPreview asset={asset} />
                   </span>
-                  <span className="flex flex-col gap-1 p-2">
-                    <span className="truncate text-xs font-medium text-ink" title={asset.name}>
+                  <span className="flex flex-col items-start gap-1 p-2">
+                    {/* Two lines: file names often differ only at the end. */}
+                    <span className="line-clamp-2 break-all text-xs font-medium text-ink" title={asset.name}>
                       {asset.name}
                     </span>
                     <Badge variant="outline">{KIND_LABEL[asset.kind]}</Badge>

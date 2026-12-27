@@ -41,7 +41,7 @@ DESKTOP_USER="${SUDO_USER:-root}"
 DESKTOP_HOME="$(getent passwd "$DESKTOP_USER" | cut -d: -f6)"
 DESKTOP_GROUP="$(id -gn "$DESKTOP_USER")"
 
-[ -f "$SRC/agent.mjs" ] && [ -f "$SRC/page/index.html" ] ||
+[ -f "$SRC/agent.mjs" ] && [ -f "$SRC/page/index.html" ] && [ -f "$SRC/splash/splash.png" ] ||
   fail "The built player is not beside this script. Run npm run player:build and copy the player/dist folder."
 
 command -v raspi-config >/dev/null && command -v labwc >/dev/null ||
@@ -83,6 +83,15 @@ URL=http://127.0.0.1:8123
 # power cut cannot leave a "restore pages" bubble or a locked profile behind.
 PROFILE="$HOME/.config/lynesign-kiosk"
 BROWSER=$(command -v chromium || command -v chromium-browser)
+
+# The desktop behind the player is seen while it starts. The desktop may still
+# be starting itself, so it is asked more than once. It remembers the answer.
+(
+  for try in 1 2 3; do
+    sleep 5
+    pcmanfm --set-wallpaper /opt/lynesign-player/splash.png --wallpaper-mode=crop
+  done
+) >/dev/null 2>&1 &
 
 # labwc sets LABWC_PID. The loop ends with the desktop session that started it.
 while [ -z "${LABWC_PID:-}" ] || kill -0 "$LABWC_PID" 2>/dev/null; do
@@ -164,6 +173,24 @@ sed -i '/swayidle/d' "$AUTOSTART"
 # The empty line first, in case the file does not end with a newline.
 grep -qxF "$LINE" "$AUTOSTART" || printf '\n%s\n' "$LINE" >>"$AUTOSTART"
 chown "$DESKTOP_USER:$DESKTOP_GROUP" "$AUTOSTART"
+
+# --- The startup picture ------------------------------------------------------
+
+# Shown while the Raspberry Pi starts: as the splash screen, then as the desktop
+# background until the player covers it. It comes last, so that a system without
+# a splash screen still gets a working player.
+install -m 644 "$SRC/splash/splash.png" "$APP_DIR/splash.png"
+THEME=/usr/share/plymouth/themes/lynesign
+if command -v plymouth-set-default-theme >/dev/null; then
+  install -d -m 755 "$THEME"
+  install -m 644 "$SRC"/splash/* "$THEME"
+  echo "Setting the startup picture. This takes a minute or two."
+  raspi-config nonint do_boot_splash 0 &&
+    plymouth-set-default-theme --rebuild-initrd lynesign ||
+    echo "The startup splash screen could not be set. The player is not affected." >&2
+else
+  echo "This system has no splash screen, so only the desktop background is set."
+fi
 
 sync
 echo "The player is installed. Restart the Raspberry Pi to show it on the screen: sudo reboot."

@@ -3,7 +3,7 @@
 //
 // Usage: npm run player:build
 
-import { copyFile, rm } from "node:fs/promises";
+import { copyFile, cp, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { build as buildProgram } from "esbuild";
@@ -23,3 +23,4 @@ await buildProgram({
   format: "esm",
 });
 await copyFile(at("./install.sh"), at("./dist/install.sh"));
+await cp(at("./splash"), at("./dist/splash"), { recursive: true });

@@ -84,7 +84,7 @@ export default async function PlaylistEditorPage({
     const libraryAssets = await tx.mediaAsset.findMany({
       where: { archivedAt: null, status: "READY" },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, kind: true, thumbnailKey: true },
+      select: { id: true, name: true, kind: true, thumbnailKey: true, storageKey: true },
     });
 
     return { playlist, items, screens, libraryAssets };
@@ -97,8 +97,12 @@ export default async function PlaylistEditorPage({
   for (const item of items) {
     if (item.mediaAsset.thumbnailKey) keys.add(item.mediaAsset.thumbnailKey);
   }
+  // A video without a thumbnail is shown by a frame of the file itself.
+  const videoKey = (asset: (typeof libraryAssets)[number]): string | null =>
+    asset.kind === "VIDEO" && !asset.thumbnailKey ? asset.storageKey : null;
   for (const asset of libraryAssets) {
-    if (asset.thumbnailKey) keys.add(asset.thumbnailKey);
+    const key = asset.thumbnailKey ?? videoKey(asset);
+    if (key) keys.add(key);
   }
   const urlByKey = new Map<string, string>();
   await Promise.all(
@@ -163,6 +167,7 @@ export default async function PlaylistEditorPage({
     thumbnailUrl: asset.thumbnailKey
       ? urlByKey.get(asset.thumbnailKey) ?? null
       : null,
+    videoUrl: urlByKey.get(videoKey(asset) ?? "") ?? null,
   }));
 
   return (

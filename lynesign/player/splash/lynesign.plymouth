@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=LyneSign
+Description=The LyneSign picture while the Raspberry Pi starts
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lynesign
+ScriptFile=/usr/share/plymouth/themes/lynesign/lynesign.script

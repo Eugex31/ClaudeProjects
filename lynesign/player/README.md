@@ -69,6 +69,19 @@ program's log is shown by `journalctl -u lynesign-player`.
 
 Pairing is needed once. It survives reboots, power cuts and updates.
 
+## Startup picture
+
+While the Pi starts, the TV shows `splash/splash.png`: first as the splash screen, then as
+the desktop background until the player covers it. To change it, replace that file (16:9,
+3840x2160), build and install again.
+
+## Picture size
+
+In a playlist, pictures and videos are adjusted to the TV automatically. Those close to its
+shape (from 4:3 to 21:9 on a 16:9 TV) are stretched to cover the whole screen, so nothing is
+cut off. Portrait, square and banner shapes are shown whole, with black bars. A canvas keeps
+the fit set on each of its frames.
+
 ## Video and time zones
 
 - **Video:** H.264 MP4 at 1080p is the safe choice on both the Pi 4 and the Pi 5.

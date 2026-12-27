@@ -5,6 +5,10 @@ import { afterEach } from "vitest";
 // DOM is present (the *.test.tsx files run under jsdom); node-environment
 // suites skip it entirely.
 if (typeof document !== "undefined") {
+  // jsdom plays no media and reports each call as an error. The players empty
+  // a video that leaves the screen, which calls this.
+  HTMLMediaElement.prototype.load = () => {};
+
   const { cleanup } = await import("@testing-library/react");
   afterEach(() => {
     cleanup();

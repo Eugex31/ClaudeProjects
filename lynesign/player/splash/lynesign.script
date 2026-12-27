@@ -1,0 +1,10 @@
+# The picture covers the screen, whatever its size, and keeps its shape. What
+# does not fit is cut equally from both sides, so the logo stays in the middle.
+picture = Image("splash.png");
+width = Window.GetWidth();
+height = Window.GetHeight();
+scale = Math.Max(width / picture.GetWidth(), height / picture.GetHeight());
+scaled = picture.Scale(picture.GetWidth() * scale, picture.GetHeight() * scale);
+sprite = Sprite(scaled);
+sprite.SetX(width / 2 - scaled.GetWidth() / 2);
+sprite.SetY(height / 2 - scaled.GetHeight() / 2);

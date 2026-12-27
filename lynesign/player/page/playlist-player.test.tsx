@@ -1,4 +1,5 @@
 import { act, fireEvent, render, within } from "@testing-library/react";
+import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ManifestItem } from "../../src/lib/player/manifest";
@@ -72,6 +73,109 @@ function end(element: HTMLVideoElement, seconds: number) {
   at(element, seconds);
   fireEvent.ended(element);
 }
+
+/** Gives an element the sizes a browser would know and jsdom does not. */
+function sized(element: Element, sizes: Record<string, number>) {
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(element, name, { configurable: true, value });
+  }
+}
+
+/** A 16:9 TV. */
+const SCREEN = { clientWidth: 1920, clientHeight: 1080 };
+
+describe("auto adjustment", () => {
+  it.each([
+    ["a 16:9 picture", 1920, 1080],
+    ["a 3174x2246 poster", 3174, 2246],
+    ["a 4:3 picture", 1024, 768],
+    ["a 21:9 picture", 2560, 1080],
+  ])("fills the screen with %s", (_name, width, height) => {
+    const player = mount([image("a")]);
+    sized(player.img()!, { ...SCREEN, naturalWidth: width, naturalHeight: height });
+    fireEvent.load(player.img()!);
+
+    expect(player.img()!.style.objectFit).toBe("fill");
+  });
+
+  it.each([
+    ["a portrait picture", 1080, 1920],
+    ["a square picture", 1000, 1000],
+    ["a banner", 3000, 500],
+  ])("shows the whole of %s, which stretching would deform", (_name, width, height) => {
+    const player = mount([image("a")]);
+    sized(player.img()!, { ...SCREEN, naturalWidth: width, naturalHeight: height });
+    fireEvent.load(player.img()!);
+
+    expect(player.img()!.style.objectFit).toBe("contain");
+  });
+
+  it.each([
+    ["an HD TV", 1280, 720, 1920, 1080, "fill"],
+    ["a 4K TV", 3840, 2160, 1920, 1080, "fill"],
+    ["a 4:3 TV", 1024, 768, 1920, 1080, "fill"],
+    ["a portrait TV, a portrait picture", 1080, 1920, 1080, 1920, "fill"],
+    ["a portrait TV, a landscape picture", 1080, 1920, 1920, 1080, "contain"],
+  ])("goes by the shape of %s", (_name, screenWidth, screenHeight, width, height, fit) => {
+    const player = mount([image("a")]);
+    sized(player.img()!, {
+      clientWidth: screenWidth,
+      clientHeight: screenHeight,
+      naturalWidth: width,
+      naturalHeight: height,
+    });
+    fireEvent.load(player.img()!);
+
+    expect(player.img()!.style.objectFit).toBe(fit);
+  });
+
+  it("adjusts videos by the same rule", () => {
+    const player = mount([video("a")]);
+    sized(player.video()!, { ...SCREEN, videoWidth: 1276, videoHeight: 896 });
+    fireEvent.loadedMetadata(player.video()!);
+
+    expect(player.video()!.style.objectFit).toBe("fill");
+  });
+
+  it("works out each item afresh", () => {
+    const player = mount([image("a", 5), image("b", 5)]);
+    sized(player.img()!, { ...SCREEN, naturalWidth: 1920, naturalHeight: 1080 });
+    fireEvent.load(player.img()!);
+    advance(5000);
+
+    expect(player.src()).toBe("/media/b");
+    expect(player.img()!.style.objectFit).toBe("contain");
+  });
+});
+
+// A Pi has video memory for only a few decoders. One that is kept by a video
+// which has left the screen leaves the next video black.
+describe("a video's decoder", () => {
+  it("is given back as soon as the video's turn is over", async () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    const player = mount([video("a"), video("b")]);
+    const first = player.video()!;
+    end(first, 10);
+    await act(async () => {});
+
+    expect(first.getAttribute("src")).toBeNull();
+    // Emptying takes effect on the next load.
+    expect(load.mock.contexts).toContain(first);
+    expect(player.video()!.getAttribute("src")).toBe("/media/b");
+    load.mockRestore();
+  });
+
+  it("stays with a video that React mounts twice, as it does in development", async () => {
+    const view = render(
+      <React.StrictMode>
+        <PlaylistPlayer items={[video("a")]} online onShown={vi.fn()} />
+      </React.StrictMode>,
+    );
+    await act(async () => {});
+
+    expect(view.container.querySelector("video")!.getAttribute("src")).toBe("/media/a");
+  });
+});
 
 describe("PlaylistPlayer", () => {
   it("shows each item for its duration and loops", () => {

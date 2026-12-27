@@ -460,6 +460,18 @@ describe("CanvasPlayer", () => {
     expect(queryByText("Nothing to show")).toBeNull();
   });
 
+  it("gives back the decoder of a video frame that leaves the screen", async () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    const player = playAlone([videoFrame("/media/v", 5), textFrame("next")]);
+    const element = player.video()!;
+    pass(5);
+    await act(async () => {});
+
+    expect(element.isConnected).toBe(false);
+    expect(element.getAttribute("src")).toBeNull();
+    expect(load.mock.contexts).toContain(element);
+  });
+
   it("does not start a video over when only the signature of its link changes", () => {
     const content = (url: string) => manifest([panel("p1", [videoFrame(url)])]);
     const size = { width: 1920, height: 1080 };

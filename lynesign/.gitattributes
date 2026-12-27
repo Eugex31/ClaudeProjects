@@ -1,3 +1,6 @@
-# The install script runs on the Raspberry Pi, so a checkout on Windows must
-# not turn its line endings into CRLF.
+# The install script and the splash theme are used on the Raspberry Pi, so a
+# checkout on Windows must not turn their line endings into CRLF.
 *.sh text eol=lf
+*.plymouth text eol=lf
+*.script text eol=lf
+*.png binary
