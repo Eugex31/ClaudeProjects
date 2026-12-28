@@ -24,6 +24,7 @@ import {
   cancelInvitation,
   changeTeamRole,
   inviteTeamMember,
+  listInvitedCustomers,
   listTeam,
   removeTeamMember,
 } from "@/lib/platform/team";
@@ -170,6 +171,7 @@ describe("who reaches the team", () => {
       ["cancelInvitation", () => cancelInvitation(pending.id)],
       ["changeTeamRole", () => changeTeamRole(target.id, "OWNER")],
       ["removeTeamMember", () => removeTeamMember(target.id)],
+      ["listInvitedCustomers", () => listInvitedCustomers(target.id)],
     ];
     async function expectAllRefused(reason: string) {
       for (const [name, call] of calls) await expect(call(), name).rejects.toThrow(reason);
@@ -722,6 +724,233 @@ describe("removing", () => {
       platformRemovedAt: expect.any(Date),
     });
     await accept(other.token);
+  });
+});
+
+// A visit lets a Manager invite their own address into a customer's account.
+describe("customer invitations a removed person sent", () => {
+  /** Sends a customer invitation as the Users page would during `sender`'s visit. */
+  async function customerInvite(organizationId: string, sender: { id: string }, email: string) {
+    const invitation = await prisma.invitation.create({
+      data: {
+        organizationId,
+        email,
+        role: "ADMIN",
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+        invitedByUserId: sender.id,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        organizationId,
+        actorType: "USER",
+        actorId: sender.id,
+        action: "member.invite",
+        targetType: "Invitation",
+        metadata: { email, role: "ADMIN" },
+      },
+    });
+    return invitation;
+  }
+  const join = async (invitation: { token: string }) => {
+    jar.clear();
+    await expect(acceptInvite(invitation.token, acceptForm())).rejects.toThrow("REDIRECT:/dashboard");
+  };
+
+  it("cancels the open ones and no other", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org, owner: customer } = await makeOrg();
+    const theirs = await customerInvite(org.id, member, address("private"));
+    const customers = await customerInvite(org.id, customer, address("staff"));
+
+    await signIn(owner);
+    await removeTeamMember(member.id);
+
+    expect(await prisma.invitation.findUnique({ where: { id: theirs.id } })).toBeNull();
+    expect(await prisma.invitation.findUnique({ where: { id: customers.id } })).not.toBeNull();
+    await expect(
+      prisma.auditLog.findFirst({ where: { organizationId: org.id, action: "member.invite.cancel" } }),
+    ).resolves.toMatchObject({ actorId: owner.id, targetId: theirs.id });
+    jar.clear();
+    expect(await acceptInvite(theirs.token, acceptForm())).toEqual({ error: INVALID });
+  });
+
+  it("answers who they invited and what access each has now", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    const [joined, waiting] = [address("a"), address("b")];
+    await join(await customerInvite(org.id, member, joined));
+    await customerInvite(org.id, member, waiting);
+
+    await signIn(owner);
+    const at = { organizationId: org.id, organization: "Test Org", pending: false, via: null };
+    expect(await removeTeamMember(member.id)).toEqual({
+      invited: [
+        { email: joined, role: "ADMIN", ...at },
+        { email: waiting, role: null, ...at },
+      ],
+    });
+  });
+
+  it("can be read again, with the access each has by then", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    const joined = address("a");
+    await join(await customerInvite(org.id, member, joined));
+    await signIn(owner);
+    await removeTeamMember(member.id);
+    const account = await userByEmail(joined);
+    await prisma.membership.deleteMany({ where: { userId: account.id } });
+
+    expect((await listTeam()).removed).toContainEqual({
+      userId: member.id,
+      name: member.name,
+      email: member.email,
+    });
+    expect(await listInvitedCustomers(member.id)).toEqual({
+      invited: [expect.objectContaining({ email: joined, role: null })],
+    });
+    expect(await listInvitedCustomers("nobody")).toEqual({ error: NOT_ON_TEAM });
+  });
+
+  // An address of their own can invite a second one.
+  it("follows the addresses that the invited accounts invited", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org, owner: customer } = await makeOrg();
+    const [first, second, third] = [address("1"), address("2"), address("3")];
+    await join(await customerInvite(org.id, member, first));
+    await join(await customerInvite(org.id, await userByEmail(first), second));
+    await customerInvite(org.id, await userByEmail(second), third);
+    const unrelated = await customerInvite(org.id, customer, address("staff"));
+
+    await signIn(owner);
+    const { invited } = await removeTeamMember(member.id);
+
+    expect(invited?.map(({ email, role, pending, via }) => ({ email, role, pending, via }))).toEqual([
+      { email: first, role: "ADMIN", pending: false, via: null },
+      { email: second, role: "ADMIN", pending: false, via: first },
+      { email: third, role: null, pending: true, via: second },
+    ]);
+    expect(invited?.map((entry) => entry.email)).not.toContain(unrelated.email);
+  });
+
+  it("says when an invitation a customer sent again is still open", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org, owner: customer } = await makeOrg();
+    const sent = await customerInvite(org.id, member, address("again"));
+    await prisma.invitation.update({ where: { id: sent.id }, data: { invitedByUserId: customer.id } });
+
+    await signIn(owner);
+    expect(await removeTeamMember(member.id)).toEqual({
+      invited: [expect.objectContaining({ email: sent.email, role: null, pending: true })],
+    });
+  });
+
+  it("lists an accepted invitation even when its log entry was never written", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    const sent = await customerInvite(org.id, member, address("unlogged"));
+    await prisma.auditLog.deleteMany({ where: { actorId: member.id } });
+    await join(sent);
+
+    await signIn(owner);
+    expect(await removeTeamMember(member.id)).toEqual({
+      invited: [expect.objectContaining({ email: sent.email, role: "ADMIN" })],
+    });
+  });
+
+  it("is refused when the sender is removed while it is being accepted", async () => {
+    await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    const sent = await customerInvite(org.id, member, address("racing"));
+    meanwhile.hash = async () => {
+      meanwhile.hash = undefined;
+      await prisma.user.update({ where: { id: member.id }, data: { platformRemovedAt: new Date() } });
+    };
+
+    jar.clear();
+    expect(await acceptInvite(sent.token, acceptForm())).toEqual({ error: INVALID });
+    expect(
+      await prisma.membership.count({ where: { organizationId: org.id, user: { email: sent.email } } }),
+    ).toBe(0);
+  });
+
+  it("does not come back when the sender is restored", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    await removeTeamMember(member.id);
+    const late = await customerInvite(org.id, member, address("late"));
+    await signIn(owner);
+    await accept((await invite(member.email)).token);
+
+    expect(await prisma.invitation.findUnique({ where: { id: late.id } })).toBeNull();
+  });
+
+  // Beyond the database's limit on parameters in one statement.
+  it("lists more addresses than one query can name", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    await prisma.auditLog.createMany({
+      data: Array.from({ length: 40_000 }, (_, i) => ({
+        organizationId: org.id,
+        actorType: "USER" as const,
+        actorId: member.id,
+        action: "member.invite",
+        targetType: "Invitation",
+        metadata: { email: `flood-${i}-${member.id}@example.test` },
+      })),
+    });
+
+    await signIn(owner);
+    expect((await removeTeamMember(member.id)).invited).toHaveLength(40_000);
+  }, 60_000);
+
+  // More would outlast the transaction if each were handled by itself.
+  it("does not stop a removal, however many there are", async () => {
+    const owner = await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    await prisma.invitation.createMany({
+      data: Array.from({ length: 5000 }, () => ({
+        organizationId: org.id,
+        email: address("many"),
+        role: "VIEWER" as const,
+        token: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+        invitedByUserId: member.id,
+      })),
+    });
+
+    await signIn(owner);
+    expect(await removeTeamMember(member.id)).toEqual({});
+
+    expect(await prisma.invitation.count({ where: { invitedByUserId: member.id } })).toBe(0);
+    expect(
+      await prisma.auditLog.count({ where: { organizationId: org.id, action: "member.invite.cancel" } }),
+    ).toBe(5000);
+  }, 30_000);
+
+  // An invite under way while the removal commits.
+  it("cannot be accepted once its sender is removed", async () => {
+    await signInAs("OWNER");
+    const member = await person("MANAGER");
+    const { org } = await makeOrg();
+    await removeTeamMember(member.id);
+    const late = await customerInvite(org.id, member, address("late"));
+
+    jar.clear();
+    expect(await acceptInvite(late.token, acceptForm())).toEqual({ error: INVALID });
+    expect(await prisma.user.count({ where: { email: late.email } })).toBe(0);
   });
 });
 

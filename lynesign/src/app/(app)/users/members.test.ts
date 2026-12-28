@@ -96,6 +96,35 @@ describe("member management", () => {
     expect(audit?.metadata).toMatchObject({ from: "VIEWER", to: "MANAGER" });
   });
 
+  it("cancels the invitations a removed member had sent, and only those", async () => {
+    const { org: elsewhere } = await seedOrg("elsewhere");
+    const { org, owner } = await seedOrg("cancels");
+    const { user, membership } = await addMember(org.id, "ADMIN");
+    const send = (organizationId: string, invitedByUserId: string) =>
+      prisma.invitation.create({
+        data: {
+          organizationId,
+          email: `${uid("inv")}@x.com`,
+          role: "VIEWER",
+          token: uid("token"),
+          expiresAt: new Date(Date.now() + 60_000),
+          invitedByUserId,
+        },
+      });
+    const theirs = await send(org.id, user.id);
+    const theirsElsewhere = await send(elsewhere.id, user.id);
+    const owners = await send(org.id, owner.id);
+
+    const { removeMember } = await import("@/app/(app)/users/actions");
+    expect(await removeMember(membership.id)).toEqual({});
+
+    const left = await prisma.invitation.findMany({
+      where: { id: { in: [theirs.id, theirsElsewhere.id, owners.id] } },
+      select: { id: true },
+    });
+    expect(left.map((row) => row.id).sort()).toEqual([theirsElsewhere.id, owners.id].sort());
+  });
+
   it("removes another member and keeps a cross-org id from resolving", async () => {
     const { org } = await seedOrg("remove");
     const { membership } = await addMember(org.id, "VIEWER");

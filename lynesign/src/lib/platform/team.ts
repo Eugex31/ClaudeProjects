@@ -6,7 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
-import type { PlatformRole, Prisma } from "@prisma/client";
+import type { PlatformRole, Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { requirePlatform } from "@/lib/auth/context";
 import { lockActiveOwners } from "@/lib/platform/lock";
@@ -130,6 +130,179 @@ async function closeVisits(tx: Prisma.TransactionClient, userId: string): Promis
   }
 }
 
+/** An address invited into a customer's account on someone's behalf, and where it stands now. */
+export type InvitedCustomer = {
+  email: string;
+  organizationId: string;
+  organization: string;
+  /** The access the address has now, if any. */
+  role: Role | null;
+  /** Whether an invitation to it can still be accepted. */
+  pending: boolean;
+  /** The invited account that invited it, or null if the person did themselves. */
+  via: string | null;
+};
+
+/**
+ * A support visit lets a Manager or an Owner invite any address into a customer's
+ * account, one of their own included. Cancels the invitations of theirs still
+ * open, in two statements: there is no limit on how many there can be.
+ */
+async function cancelCustomerInvitations(
+  tx: Prisma.TransactionClient,
+  actorId: string,
+  userId: string,
+): Promise<void> {
+  const cancelled = await tx.$queryRaw<
+    { id: string; organizationId: string; email: string; role: string }[]
+  >`
+    DELETE FROM "Invitation"
+    WHERE "invitedByUserId" = ${userId} AND "acceptedAt" IS NULL
+    RETURNING "id", "organizationId", "email", "role"::text AS "role"
+  `;
+  if (cancelled.length === 0) return;
+  await tx.auditLog.createMany({
+    data: cancelled.map(({ id, organizationId, email, role }) => ({
+      organizationId,
+      actorType: "USER" as const,
+      actorId,
+      action: "member.invite.cancel",
+      targetType: "Invitation",
+      targetId: id,
+      metadata: { email, role },
+    })),
+  });
+}
+
+/**
+ * Every address the person invited into a customer's account, and every address
+ * those accounts went on to invite there, since one of their own can invite
+ * another. Read from the log and from the invitations, as either can lack one.
+ */
+async function invitedCustomers(userId: string): Promise<InvitedCustomer[]> {
+  type Entry = { organizationId: string; email: string; via: string | null };
+  const found = new Map<string, Entry>();
+  const keyOf = (organizationId: string, email: string) => `${organizationId} ${email}`;
+  // Who to look at next. The person counts in every organization, an invited account only in its own.
+  let senders: { id: string; organizationId: string | null; email: string | null }[] = [
+    { id: userId, organizationId: null, email: null },
+  ];
+
+  while (senders.length > 0) {
+    const ids = senders.map((sender) => sender.id);
+    const [logged, rows] = await Promise.all([
+      prisma.auditLog.findMany({
+        where: { actorId: { in: ids }, action: "member.invite", organizationId: { not: null } },
+        orderBy: { createdAt: "asc" },
+        select: { actorId: true, organizationId: true, metadata: true },
+      }),
+      prisma.invitation.findMany({
+        where: { invitedByUserId: { in: ids } },
+        orderBy: { expiresAt: "asc" },
+        select: { invitedByUserId: true, organizationId: true, email: true },
+      }),
+    ]);
+    const sent = [
+      ...logged.map(({ actorId, organizationId, metadata }) => ({
+        by: actorId,
+        organizationId: organizationId!,
+        email: (metadata as { email?: unknown }).email,
+      })),
+      ...rows.map(({ invitedByUserId, organizationId, email }) => ({
+        by: invitedByUserId,
+        organizationId,
+        email,
+      })),
+    ];
+
+    const added: Entry[] = [];
+    for (const { by, organizationId, email } of sent) {
+      if (typeof email !== "string" || found.has(keyOf(organizationId, email))) continue;
+      const sender = senders.find(
+        (s) => s.id === by && (s.organizationId === null || s.organizationId === organizationId),
+      );
+      if (!sender) continue;
+      const entry = { organizationId, email, via: sender.email };
+      found.set(keyOf(organizationId, email), entry);
+      added.push(entry);
+    }
+    if (added.length === 0) break;
+
+    // No other filter beside `in`: Prisma can then split a list too long for one query.
+    const accounts = await prisma.user.findMany({
+      where: { email: { in: added.map((entry) => entry.email) } },
+      select: { id: true, email: true },
+    });
+    const idOf = new Map(
+      accounts.filter((account) => account.id !== userId).map((a) => [a.email, a.id]),
+    );
+    senders = added.flatMap(({ organizationId, email }) => {
+      const id = idOf.get(email);
+      return id ? [{ id, organizationId, email }] : [];
+    });
+  }
+
+  const entries = [...found.values()];
+  if (entries.length === 0) return [];
+  const organizationIds = entries.map((entry) => entry.organizationId);
+  const emails = entries.map((entry) => entry.email);
+  const [organizations, memberships, open] = await Promise.all([
+    prisma.organization.findMany({
+      where: { id: { in: organizationIds } },
+      select: { id: true, name: true },
+    }),
+    prisma.membership.findMany({
+      where: { user: { email: { in: emails } } },
+      select: { organizationId: true, role: true, user: { select: { email: true } } },
+    }),
+    prisma.invitation.findMany({
+      where: {
+        email: { in: emails },
+        acceptedAt: null,
+        expiresAt: { gt: new Date() },
+        invitedBy: { platformRemovedAt: null },
+      },
+      select: { organizationId: true, email: true },
+    }),
+  ]);
+  const names = new Map(organizations.map((org) => [org.id, org.name]));
+  const roles = new Map(
+    memberships.map((row) => [keyOf(row.organizationId, row.user.email), row.role]),
+  );
+  const pending = new Set(open.map((row) => keyOf(row.organizationId, row.email)));
+
+  return entries.flatMap(({ organizationId, email, via }) => {
+    const organization = names.get(organizationId);
+    if (organization === undefined) return [];
+    const key = keyOf(organizationId, email);
+    const role = roles.get(key) ?? null;
+    return [
+      {
+        email,
+        organizationId,
+        organization,
+        role,
+        pending: role === null && pending.has(key),
+        via,
+      },
+    ];
+  });
+}
+
+/** Who a team member, present or removed, invited into customer accounts. */
+export async function listInvitedCustomers(
+  userId: string,
+): Promise<{ error?: string; invited?: InvitedCustomer[] }> {
+  await requirePlatform("team.manage");
+  if (typeof userId !== "string") return { error: NOT_ON_TEAM };
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { platformRole: true },
+  });
+  if (!user?.platformRole) return { error: NOT_ON_TEAM };
+  return { invited: await invitedCustomers(userId) };
+}
+
 export async function listTeam(): Promise<{
   members: {
     userId: string;
@@ -145,9 +318,10 @@ export async function listTeam(): Promise<{
     url: string;
     expired: boolean;
   }[];
+  removed: { userId: string; name: string | null; email: string }[];
 }> {
   await requirePlatform("team.manage");
-  const [users, invitations] = await Promise.all([
+  const [users, invitations, gone] = await Promise.all([
     prisma.user.findMany({
       where: { platformRole: { not: null }, platformRemovedAt: null },
       orderBy: { createdAt: "asc" },
@@ -157,6 +331,11 @@ export async function listTeam(): Promise<{
       where: { acceptedAt: null },
       orderBy: { createdAt: "asc" },
       select: { id: true, email: true, role: true, token: true, expiresAt: true },
+    }),
+    prisma.user.findMany({
+      where: { platformRole: { not: null }, platformRemovedAt: { not: null } },
+      orderBy: { platformRemovedAt: "desc" },
+      select: { id: true, name: true, email: true },
     }),
   ]);
   const now = new Date();
@@ -175,6 +354,7 @@ export async function listTeam(): Promise<{
       url: inviteUrl(token),
       expired: expiresAt <= now,
     })),
+    removed: gone.map(({ id, name, email }) => ({ userId: id, name, email })),
   };
 }
 
@@ -264,15 +444,18 @@ export async function changeTeamRole(
 }
 
 /**
- * Removes a team member and every way back in: sessions, password, reset links
- * and invitations addressed to them. Removing an Owner cancels every open
- * invitation, as they have seen all the links. Their record and role stay, so
- * history still resolves.
+ * Removes a team member and every way back in: sessions, password, reset links,
+ * invitations addressed to them and customer invitations they sent. Removing an
+ * Owner cancels every open team invitation, as they have seen all the links.
+ * Their record and role stay, so history still resolves. Answers who they had
+ * invited into customer accounts, if anyone.
  */
-export async function removeTeamMember(userId: string): Promise<{ error?: string }> {
+export async function removeTeamMember(
+  userId: string,
+): Promise<{ error?: string; invited?: InvitedCustomer[] }> {
   const caller = await requirePlatform("team.manage");
 
-  return asOwner(caller.id, async (tx, ownerCount) => {
+  const result = await asOwner(caller.id, async (tx, ownerCount) => {
     const member = await findMember(tx, userId);
     if (!member) return { error: NOT_ON_TEAM };
     if (member.role === "OWNER" && ownerCount === 1) return { error: LAST_OWNER };
@@ -292,7 +475,13 @@ export async function removeTeamMember(userId: string): Promise<{ error?: string
       caller.id,
       member.role === "OWNER" ? {} : { email: member.email.toLowerCase() },
     );
+    await cancelCustomerInvitations(tx, caller.id, member.id);
     await record(tx, caller.id, "team.remove", "User", member.id, { role: member.role });
     return {};
   });
+  if (result.error) return result;
+
+  // Read once the removal is committed, so that no list, however long, can undo it.
+  const invited = await invitedCustomers(userId);
+  return invited.length > 0 ? { invited } : {};
 }

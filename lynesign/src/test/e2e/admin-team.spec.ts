@@ -13,8 +13,9 @@ import { resetDb, seedPlans } from "../helpers/db";
  *   the same browser, which signs the Owner out and the new person in
  *   -> Support opens a customer's account, adds web content, and is offered
  *   neither user management nor suspension, and no Team page
- *   -> the Owner, in another browser, removes them -> their next click lands on
- *   /login.
+ *   -> the Owner, in another browser, removes them, sees who they had invited into
+ *   the customer's account, and can open that list again -> their next click lands
+ *   on /login.
  */
 
 const WEB_CONTENT = "Support fix";
@@ -103,6 +104,30 @@ test("invite a Support person, let them fix content, then remove them", async ({
   await expect(banner).toBeVisible();
 
   // --- The Owner removes them -------------------------------------------------
+  // An invitation sent in their name, as a Manager's visit could have left one.
+  const privateEmail = `private-${stamp}@example.com`;
+  const sam = await prisma.user.findUniqueOrThrow({ where: { email: supportEmail } });
+  await prisma.invitation.create({
+    data: {
+      organizationId: organization.id,
+      email: privateEmail,
+      role: "ADMIN",
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+      invitedByUserId: sam.id,
+    },
+  });
+  await prisma.auditLog.create({
+    data: {
+      organizationId: organization.id,
+      actorType: "USER",
+      actorId: sam.id,
+      action: "member.invite",
+      targetType: "Invitation",
+      metadata: { email: privateEmail, role: "ADMIN" },
+    },
+  });
+
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
   await signIn(owner, ownerEmail, ownerPassword);
@@ -111,7 +136,15 @@ test("invite a Support person, let them fix content, then remove them", async ({
   const confirm = owner.getByRole("dialog");
   await expect(confirm).toContainText("signed out at once");
   await confirm.getByRole("button", { name: "Remove member" }).click();
-  await expect(owner.getByRole("cell", { name: supportEmail })).toHaveCount(0);
+  const sent = owner.getByRole("dialog");
+  await expect(sent.getByRole("listitem")).toHaveText(`${privateEmail}, ${orgName}: no access`);
+  await sent.getByRole("button", { name: "Done" }).click();
+  await expect(owner.getByRole("button", { name: "Remove Sam Support" })).toHaveCount(0);
+
+  // Still there after a reload, under Removed.
+  await owner.reload();
+  await owner.getByRole("button", { name: "Customer invitations sent by Sam Support" }).click();
+  await expect(owner.getByRole("dialog").getByRole("listitem")).toContainText(privateEmail);
   await ownerContext.close();
 
   // --- Their next click lands on /login ---------------------------------------

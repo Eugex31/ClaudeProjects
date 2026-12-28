@@ -7,7 +7,7 @@ import { Heading } from "@/components/app/heading";
 import { Badge } from "@/components/ui/badge";
 import { MemberRowActions } from "@/components/app/member-row-actions";
 
-const ROLE_LABELS: Record<Role, string> = {
+export const ROLE_LABELS: Record<Role, string> = {
   OWNER: "Owner",
   ADMIN: "Admin",
   MANAGER: "Manager",

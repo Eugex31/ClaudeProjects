@@ -288,11 +288,16 @@ export async function acceptInvite(
   token: string,
   formData: FormData,
 ): Promise<{ error?: string }> {
-  const invitation = await prisma.invitation.findUnique({ where: { token } });
+  const invitation = await prisma.invitation.findUnique({
+    where: { token },
+    include: { invitedBy: { select: { platformRemovedAt: true } } },
+  });
+  // Removal cancels what a team member had sent. This refuses one that it missed.
   if (
     !invitation ||
     invitation.acceptedAt ||
-    invitation.expiresAt <= new Date()
+    invitation.expiresAt <= new Date() ||
+    invitation.invitedBy.platformRemovedAt
   ) {
     return { error: INVITATION_INVALID };
   }
@@ -323,6 +328,14 @@ export async function acceptInvite(
 
   try {
     await prisma.$transaction(async (tx) => {
+      // Held until commit, so a removal of the sender comes wholly before or after this.
+      const [sender] = await tx.$queryRaw<{ platformRemovedAt: Date | null }[]>`
+        SELECT "platformRemovedAt" FROM "User"
+        WHERE "id" = ${invitation.invitedByUserId}
+        FOR SHARE
+      `;
+      if (sender.platformRemovedAt) throw new SenderRemoved();
+
       const existing = await tx.membership.findUnique({
         where: { userId_organizationId: { userId, organizationId } },
       });
@@ -355,6 +368,7 @@ export async function acceptInvite(
     });
   } catch (e) {
     if (e instanceof SeatLimitReached) return { error: SEAT_LIMIT_REACHED };
+    if (e instanceof SenderRemoved) return { error: INVITATION_INVALID };
     throw e;
   }
 
@@ -376,6 +390,9 @@ export async function acceptInvite(
 
   redirect("/dashboard");
 }
+
+/** Rolls a customer accept back when its sender has been removed from the team. */
+class SenderRemoved extends Error {}
 
 /** Rolls the team accept transaction back, with the reason to give. */
 class TeamInviteRefused extends Error {}
@@ -437,6 +454,7 @@ export async function acceptTeamInvite(
       // Nothing from before the removal comes back with the account.
       await tx.session.deleteMany({ where: { userId: existing.id } });
       await tx.verificationToken.deleteMany({ where: { identifier: `pwreset:${email}` } });
+      await tx.invitation.deleteMany({ where: { invitedByUserId: existing.id, acceptedAt: null } });
       return existing.id;
     });
   } catch (e) {

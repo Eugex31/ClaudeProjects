@@ -28,6 +28,7 @@ const listMock = vi.fn(async () => ({
   invitations: [
     { id: "i1", email: "mia@x.test", role: "MANAGER", url: "http://x.test/team-invite/abc", expired: false },
   ],
+  removed: [{ userId: "u9", name: "Rex", email: "rex@x.test" }],
 }));
 vi.mock("@/lib/platform/team", () => ({ listTeam: () => listMock() }));
 vi.mock("@/app/admin/team/actions", () => ({
@@ -35,6 +36,7 @@ vi.mock("@/app/admin/team/actions", () => ({
   cancelInvitationAction: vi.fn(),
   changeTeamRoleAction: vi.fn(),
   removeTeamMemberAction: vi.fn(),
+  invitedCustomersAction: vi.fn(),
 }));
 vi.mock("@/app/(auth)/actions", () => ({ signOutAction: vi.fn() }));
 

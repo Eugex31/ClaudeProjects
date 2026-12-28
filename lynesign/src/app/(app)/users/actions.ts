@@ -169,7 +169,8 @@ export async function updateMemberRole(
  *
  * Loaded through the tenant facade, so a cross-organization `membershipId` is
  * "not found" and nothing is deleted. You cannot remove your own membership, and
- * the organization's last remaining owner cannot be removed. Gated by
+ * the organization's last remaining owner cannot be removed. Invitations they
+ * sent that are still open are cancelled, so none outlives them. Gated by
  * `requireRole("member.remove")` and audited afterwards.
  */
 export async function removeMember(
@@ -194,6 +195,9 @@ export async function removeMember(
   }
 
   await ctx.db.membership.delete({ where: { id: membershipId } });
+  const { count } = await ctx.db.invitation.deleteMany({
+    where: { invitedByUserId: target.userId, acceptedAt: null },
+  });
 
   await writeAudit({
     organizationId: ctx.organizationId,
@@ -202,7 +206,7 @@ export async function removeMember(
     action: "member.remove",
     targetType: "Membership",
     targetId: membershipId,
-    metadata: { role: target.role, userId: target.userId },
+    metadata: { role: target.role, userId: target.userId, cancelledInvitations: count },
   });
 
   revalidatePath("/users");

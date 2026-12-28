@@ -80,7 +80,10 @@ A new page, `/admin/team`, for the Owner only. Everyone else gets "not found".
 - **Accept:** the person sets a name and password and lands on `/admin`.
 - **Change role:** takes effect on their next click.
 - **Remove:** signs them out at once and they cannot sign in again. Inviting
-  them again restores them.
+  them again restores them. Customer invitations they sent that are still open
+  are cancelled, and the Owner can see every address they invited, directly or
+  through an invited account, and the access it has now. Removing a member from
+  a customer's account cancels the invitations that member had open.
 - The last Owner cannot be removed or demoted, and nobody can remove themselves.
 
 Admin accounts are separate from customer accounts, both ways:

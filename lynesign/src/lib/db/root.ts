@@ -73,9 +73,9 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *  - `src/lib/admin/organizations.ts` -- the platform admin's reads and writes
  *    across organizations; every export calls `requirePlatform()` first.
  *  - `src/lib/platform/team.ts` -- LyneSign's own team: global `User`, `Session`,
- *    `VerificationToken` and `PlatformInvitation` rows, platform audit entries and
- *    the end of a removed person's visits; every export calls
- *    `requirePlatform()` first.
+ *    `VerificationToken` and `PlatformInvitation` rows, platform audit entries, the
+ *    end of a removed person's visits and the customer invitations they sent;
+ *    every export calls `requirePlatform()` first.
  *  - `src/lib/audit/index.ts` -- the unscoped fallback path for audit rows that
  *    have no organization (platform-level events).
  *  - `src/lib/email/index.ts` -- `OutboundEmail` is a global, non-tenant queue.

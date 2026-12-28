@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Copy, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import type { PlatformRole } from "@prisma/client";
@@ -9,8 +10,11 @@ import {
   cancelInvitationAction,
   changeTeamRoleAction,
   inviteTeamMemberAction,
+  invitedCustomersAction,
   removeTeamMemberAction,
 } from "@/app/admin/team/actions";
+import { ROLE_LABELS } from "@/app/(app)/users/members-table";
+import type { InvitedCustomer } from "@/lib/platform/team";
 import { PLATFORM_ROLE_LABELS } from "@/lib/platform/permissions";
 import { Heading } from "@/components/app/heading";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +64,7 @@ export interface TeamTableProps {
     url: string;
     expired: boolean;
   }[];
+  removed: { userId: string; name: string | null; email: string }[];
 }
 
 type Member = TeamTableProps["members"][number];
@@ -67,7 +72,13 @@ type Member = TeamTableProps["members"][number];
 /** A change that is made only once the Owner has confirmed it. A null `role` removes. */
 type Change = { member: Member; role: PlatformRole | null };
 
-const nameOf = (member: Member) => member.name ?? member.email;
+const nameOf = (member: { name: string | null; email: string }) => member.name ?? member.email;
+
+/** Where an invited address stands, as a line of the list. */
+function standing({ role, pending, via }: InvitedCustomer): string {
+  const now = role ? `has access as ${ROLE_LABELS[role]}` : pending ? "invitation still open" : "no access";
+  return via ? `${now} (invited by ${via})` : now;
+}
 
 /** The server cancels every open invitation when an Owner stops being one. */
 const INVITATIONS_CANCELLED =
@@ -105,16 +116,22 @@ function RoleSelect({
 /**
  * The team and the open invitations, with what the Owner can do to each. Removing
  * someone and demoting an Owner ask first. A refusal from the server is shown
- * above the tables.
+ * above the tables. After a removal, whoever the person had invited into customer
+ * accounts is listed, and the list can be opened again from the removed people.
  */
-export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
+export function TeamTable({ selfId, members, invitations, removed }: TeamTableProps) {
   const [pending, startTransition] = React.useTransition();
   const [error, setError] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState<Change | null>(null);
   // Invitation links the browser would not copy, shown to be copied by hand.
   const [shown, setShown] = React.useState<string | null>(null);
+  const [left, setLeft] = React.useState<{ name: string; invited: InvitedCustomer[] } | null>(null);
 
-  function run(action: () => Promise<{ error?: string }>, done: string) {
+  function run<T extends { error?: string }>(
+    action: () => Promise<T>,
+    done: string,
+    then?: (result: T) => void,
+  ) {
     setError(null);
     startTransition(async () => {
       const result = await action();
@@ -124,6 +141,7 @@ export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
         return;
       }
       toast.success(done);
+      then?.(result);
     });
   }
 
@@ -134,8 +152,24 @@ export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
         `${nameOf(member)} is now ${PLATFORM_ROLE_LABELS[role]}.`,
       );
     } else {
-      run(() => removeTeamMemberAction(member.userId), `${nameOf(member)} was removed from the team.`);
+      run(
+        () => removeTeamMemberAction(member.userId),
+        `${nameOf(member)} was removed from the team.`,
+        ({ invited }) => invited && setLeft({ name: nameOf(member), invited }),
+      );
     }
+  }
+
+  function showInvited(userId: string, name: string) {
+    setError(null);
+    startTransition(async () => {
+      const result = await invitedCustomersAction(userId);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      setLeft({ name, invited: result.invited ?? [] });
+    });
   }
 
   async function copy(id: string, url: string) {
@@ -264,6 +298,40 @@ export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
         )}
       </section>
 
+      {removed.length > 0 ? (
+        <section className="space-y-3">
+          <Heading as="h2" lead="Removed" />
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {removed.map((person) => (
+                <TableRow key={person.userId}>
+                  <TableCell>{nameOf(person)}</TableCell>
+                  <TableCell>{person.email}</TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Customer invitations sent by ${nameOf(person)}`}
+                      disabled={pending}
+                      onClick={() => showInvited(person.userId, nameOf(person))}
+                    >
+                      Customer invitations
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ) : null}
+
       <Dialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
         {confirming ? (
           <DialogContent>
@@ -276,7 +344,7 @@ export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
               <DialogDescription>
                 {confirming.role
                   ? `${nameOf(confirming.member)} goes from Owner to ${PLATFORM_ROLE_LABELS[confirming.role]}. `
-                  : "They are signed out at once and cannot sign in again. Inviting them again restores them. "}
+                  : "They are signed out at once and cannot sign in again. Inviting them again restores them. Customer invitations they sent that are still open are cancelled. "}
                 {confirming.role && confirming.member.userId === selfId
                   ? "You will lose the Team page. "
                   : null}
@@ -290,6 +358,35 @@ export function TeamTable({ selfId, members, invitations }: TeamTableProps) {
               <DialogClose asChild>
                 <Button variant="outline">Cancel</Button>
               </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </Dialog>
+
+      <Dialog open={left !== null} onOpenChange={(open) => !open && setLeft(null)}>
+        {left ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Customer invitations {left.name} sent</DialogTitle>
+              <DialogDescription>
+                {left.invited.length > 0
+                  ? "Remove an address you do not recognise from that customer's Users page, which also cancels the invitations it sent."
+                  : "They invited no one into a customer account."}
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="max-h-64 space-y-1 overflow-y-auto text-sm break-all">
+              {left.invited.map((entry) => (
+                <li key={`${entry.organizationId} ${entry.email}`}>
+                  {entry.email},{" "}
+                  <Link className="underline" href={`/admin/organizations/${entry.organizationId}`}>
+                    {entry.organization}
+                  </Link>
+                  : {standing(entry)}
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button onClick={() => setLeft(null)}>Done</Button>
             </DialogFooter>
           </DialogContent>
         ) : null}

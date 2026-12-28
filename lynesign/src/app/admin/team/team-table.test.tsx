@@ -6,6 +6,7 @@ import {
   cancelInvitationAction,
   changeTeamRoleAction,
   inviteTeamMemberAction,
+  invitedCustomersAction,
   removeTeamMemberAction,
 } from "@/app/admin/team/actions";
 
@@ -14,6 +15,7 @@ vi.mock("@/app/admin/team/actions", () => ({
   cancelInvitationAction: vi.fn(async () => ({})),
   changeTeamRoleAction: vi.fn(async () => ({})),
   removeTeamMemberAction: vi.fn(async () => ({})),
+  invitedCustomersAction: vi.fn(async () => ({ invited: [] })),
 }));
 
 beforeAll(() => {
@@ -37,8 +39,13 @@ const members: TeamTableProps["members"] = [
   { userId: "u3", name: "Sam", email: "sam@x.test", role: "SUPPORT", joined: "3 Dec 2026" },
 ];
 
-function view(invitations: TeamTableProps["invitations"] = []) {
-  return render(<TeamTable selfId="u1" members={members} invitations={invitations} />);
+function view(
+  invitations: TeamTableProps["invitations"] = [],
+  removed: TeamTableProps["removed"] = [],
+) {
+  return render(
+    <TeamTable selfId="u1" members={members} invitations={invitations} removed={removed} />,
+  );
 }
 
 const invitation = { id: "i1", email: "mia@x.test", role: "MANAGER" as const, url: URL, expired: false };
@@ -146,6 +153,45 @@ describe("removing a member", () => {
     await click("Remove member");
 
     expect(screen.getByRole("alert").textContent).toBe("The platform needs at least one Owner.");
+  });
+});
+
+describe("after removing someone who invited people into customer accounts", () => {
+  it("lists each address with the access it has now", async () => {
+    vi.mocked(removeTeamMemberAction).mockResolvedValueOnce({
+      invited: [
+        { email: "me@private.test", organizationId: "o1", organization: "Costa Signage", role: "ADMIN", pending: false, via: null },
+        { email: "two@private.test", organizationId: "o1", organization: "Costa Signage", role: null, pending: true, via: "me@private.test" },
+        { email: "temp@private.test", organizationId: "o2", organization: "Other Org", role: null, pending: false, via: null },
+      ],
+    });
+    view();
+
+    await click("Remove Sam");
+    expect(dialog().textContent).toContain("Customer invitations they sent that are still open are cancelled.");
+    await click("Remove member");
+
+    const rows = within(dialog()).getAllByRole("listitem").map((item) => item.textContent);
+    expect(rows).toEqual([
+      "me@private.test, Costa Signage: has access as Admin",
+      "two@private.test, Costa Signage: invitation still open (invited by me@private.test)",
+      "temp@private.test, Other Org: no access",
+    ]);
+    expect(
+      within(dialog()).getAllByRole("link", { name: "Costa Signage" })[0].getAttribute("href"),
+    ).toBe("/admin/organizations/o1");
+
+    await click("Done");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("can be opened again from the removed list", async () => {
+    view([], [{ userId: "u9", name: "Rex", email: "rex@x.test" }]);
+
+    await click("Customer invitations sent by Rex");
+
+    expect(invitedCustomersAction).toHaveBeenCalledWith("u9");
+    expect(dialog().textContent).toContain("They invited no one into a customer account.");
   });
 });
 

@@ -952,7 +952,13 @@ nothing outside an open account.
   from the database each time.
 - **Remove.** Sets `platformRemovedAt` and clears the password, sessions, reset links and
   invitations to their address, and logs the end of any visit. Their record stays, so history
-  still resolves, and inviting them again restores them.
+  still resolves, and inviting them again restores them. It also cancels the customer
+  invitations they sent that are still open (`member.invite.cancel` in the customer's log) and
+  lists every address they invited, and every address those accounts invited in turn, with the
+  access each has now, since a visit lets a Manager or Owner invite one of their own. The list
+  can be reopened from the Removed section of the Team page. An accepted account is not removed
+  automatically. A customer invitation from a removed person is also refused when accepted.
+  Removing a member from a customer's account cancels the open invitations that member sent.
 - **Owners.** The last Owner cannot be removed or demoted, and nobody can remove themselves.
   Removing or demoting an Owner cancels every open invitation, as they have seen the links, so
   send those again. Changes lock the active Owners (`lockActiveOwners`), so they happen one at

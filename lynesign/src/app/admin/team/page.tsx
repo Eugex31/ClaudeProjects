@@ -10,7 +10,7 @@ export const metadata = { title: "Team" };
 /** LyneSign's own team and the invitations still open. For an Owner only. */
 export default async function AdminTeamPage() {
   const caller = await requirePlatform("team.manage");
-  const { members, invitations } = await listTeam();
+  const { members, invitations, removed } = await listTeam();
 
   return (
     <div className="space-y-8">
@@ -27,6 +27,7 @@ export default async function AdminTeamPage() {
           joined: format(joinedAt, "d MMM yyyy"),
         }))}
         invitations={invitations}
+        removed={removed}
       />
     </div>
   );
