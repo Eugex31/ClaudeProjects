@@ -7,17 +7,22 @@ import * as React from "react";
 import { CanvasPlayer } from "../../src/components/player/canvas-player";
 import type { AiredReport, PlayerState, Showing } from "../shared/protocol";
 import { PairForm } from "./pair-form";
-import { IdleScreen, PlaylistPlayer } from "./playlist-player";
+import { type BreakLog, IdleScreen, PlaylistPlayer } from "./playlist-player";
+import { useWindowSize } from "./use-window-size";
 
 const POLL_MS = 2000;
 const REQUEST_TIMEOUT_MS = 10_000;
 /** How long the idle screen covers for content that could not be drawn. */
 const REDRAW_MS = 10_000;
+/** How long the agent may go without answering before its breaks are dropped. */
+const SILENT_MS = 5 * 60 * 1000;
 
 type ReadyState = Extract<PlayerState, { status: "ready" }>;
 
 export function App(): React.JSX.Element {
   const state = useAgentState();
+  // Here, so that a change of content does not forget it.
+  const breakLogRef = React.useRef<BreakLog>({ last: null, turns: 0 });
 
   return (
     <div
@@ -35,15 +40,21 @@ export function App(): React.JSX.Element {
         <PairForm serverUrl={state.serverUrl} />
       ) : (
         <Recover key={state.contentKey}>
-          <Playback state={state} />
+          <Playback state={state} breakLogRef={breakLogRef} />
         </Recover>
       )}
     </div>
   );
 }
 
-function Playback({ state }: { state: ReadyState }) {
-  const { content, contentKey, online } = state;
+function Playback({
+  state,
+  breakLogRef,
+}: {
+  state: ReadyState;
+  breakLogRef: React.RefObject<BreakLog>;
+}) {
+  const { content, contentKey, online, breaks } = state;
   const size = useWindowSize();
 
   switch (content.kind) {
@@ -55,6 +66,11 @@ function Playback({ state }: { state: ReadyState }) {
           onShown={(item, startedAt, seconds) =>
             report(contentKey, item.mediaAssetId, startedAt, seconds)
           }
+          breaks={breaks}
+          onBreakShown={(sponsorId, startedAt, seconds) =>
+            report(contentKey, null, startedAt, seconds, sponsorId)
+          }
+          breakLogRef={breakLogRef}
         />
       );
     case "canvas":
@@ -77,15 +93,28 @@ function Playback({ state }: { state: ReadyState }) {
   }
 }
 
-/** The latest state the agent gave. Null until it has given one. */
+/**
+ * The latest state the agent gave. Null until it has given one. An agent that
+ * has stopped answering keeps its content on screen but loses its breaks: only
+ * it can tell when their weather is too old.
+ */
 function useAgentState(): PlayerState | null {
   const [state, setState] = React.useState<PlayerState | null>(null);
+  const [silent, setSilent] = React.useState(false);
 
   React.useEffect(() => {
     let stopped = false;
     let timer: number | undefined;
     let seen = "";
     let ready = false;
+    let silence: number | undefined;
+
+    /** Timed by a timer, which a change of the Pi's clock does not move. */
+    function heard() {
+      setSilent(false);
+      window.clearTimeout(silence);
+      silence = window.setTimeout(() => setSilent(true), SILENT_MS);
+    }
 
     async function poll() {
       try {
@@ -96,13 +125,17 @@ function useAgentState(): PlayerState | null {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         const text = await res.text();
-        // The same answer again changes nothing on screen.
-        if (!stopped && res.ok && text !== seen) {
-          const next: unknown = JSON.parse(text);
-          if (isPlayerState(next)) {
-            seen = text;
-            ready = next.status === "ready";
-            setState(next);
+        if (!stopped && res.ok) {
+          // The same answer again changes nothing on screen.
+          if (text === seen) heard();
+          else {
+            const next: unknown = JSON.parse(text);
+            if (isPlayerState(next)) {
+              seen = text;
+              ready = next.status === "ready";
+              setState(next);
+              heard();
+            }
           }
         }
       } catch {
@@ -115,10 +148,11 @@ function useAgentState(): PlayerState | null {
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      window.clearTimeout(silence);
     };
   }, []);
 
-  return state;
+  return silent && state?.status === "ready" ? { ...state, breaks: null } : state;
 }
 
 /** What is on the screen now. Every way of having nothing to show draws the idle screen. */
@@ -139,13 +173,16 @@ function isPlayerState(value: unknown): value is PlayerState {
 /** Tells the agent about an airing. One it cannot take is lost, playback goes on. */
 function report(
   contentKey: string,
-  mediaAssetId: string,
+  mediaAssetId: string | null,
   startedAt: Date,
   seconds: number,
+  /** For a break, which has no media asset. */
+  sponsorId?: string,
 ): void {
   const body: AiredReport = {
     contentKey,
     mediaAssetId,
+    sponsorId,
     startedAt: startedAt.toISOString(),
     durationSeconds: seconds,
   };
@@ -155,19 +192,6 @@ function report(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   }).catch((err) => console.warn("Reporting an airing failed.", err));
-}
-
-function useWindowSize() {
-  const read = () => ({ width: window.innerWidth, height: window.innerHeight });
-  const [size, setSize] = React.useState(read);
-
-  React.useEffect(() => {
-    const onResize = () => setSize(read());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  return size;
 }
 
 /** Without this, one fault while drawing would leave the screen black for good. */

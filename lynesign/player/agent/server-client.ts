@@ -3,8 +3,10 @@
 // of its own, sometimes with status 200 or 401, and must never unpair the device
 // or pass for content.
 
+import type { BreakPlan } from "../../src/lib/breaks/types";
 import type { Heartbeat } from "../../src/lib/validation/heartbeat";
 import type { AiredEvent, SyncResponse } from "../shared/protocol";
+import { MEDIA_ID } from "./media";
 
 export type HeartbeatBody = Heartbeat;
 
@@ -24,6 +26,10 @@ export type PairResponse = {
 const TIMEOUT_MS = 30_000;
 const REJECTED = [400, 404, 413, 422];
 const SOURCES = ["campaign", "schedule", "canvas", "playlist", "none"];
+/** Longer than any break the server can ask for. More than this is a fault. */
+const MAX_BREAK_SECONDS = 600;
+/** The form of id the server accepts in a play record. */
+const RECORD_ID = /^c[a-z0-9]{8,}$/i;
 
 export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
   const base = serverUrl.trim().replace(/\/+$/, "");
@@ -101,6 +107,72 @@ export function isSyncResponse(body: unknown): body is SyncResponse {
     (body.schedule === null || hasId(body.schedule)) &&
     (body.playlist === null || isPlaylist(body.playlist)) &&
     (body.canvas === null || isCanvas(body.canvas))
+  );
+}
+
+/**
+ * Whether the breaks of a sync answer can be shown and recorded. Checks every
+ * field the player reads.
+ */
+export function isBreakPlan(value: unknown): value is BreakPlan {
+  return (
+    isRecord(value) &&
+    typeof value.everySeconds === "number" &&
+    value.everySeconds >= 1 &&
+    typeof value.seconds === "number" &&
+    value.seconds >= 1 &&
+    value.seconds <= MAX_BREAK_SECONDS &&
+    isWeatherCard(value.card) &&
+    Array.isArray(value.sponsors) &&
+    value.sponsors.every(isSponsor)
+  );
+}
+
+function isWeatherCard(value: unknown): boolean {
+  const degrees = (n: unknown) => n === null || typeof n === "number";
+  return (
+    isRecord(value) &&
+    typeof value.place === "string" &&
+    (value.unit === "F" || value.unit === "C") &&
+    isTime(value.fetchedAt) &&
+    Array.isArray(value.hours) &&
+    value.hours.every(
+      (hour) =>
+        isRecord(hour) &&
+        isTime(hour.at) &&
+        typeof hour.date === "string" &&
+        typeof hour.label === "string" &&
+        typeof hour.temperature === "number" &&
+        typeof hour.condition === "string" &&
+        typeof hour.icon === "string",
+    ) &&
+    Array.isArray(value.days) &&
+    value.days.every(
+      (day) =>
+        isRecord(day) &&
+        typeof day.date === "string" &&
+        typeof day.label === "string" &&
+        degrees(day.high) &&
+        degrees(day.low) &&
+        typeof day.icon === "string",
+    )
+  );
+}
+
+function isTime(value: unknown): boolean {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function isSponsor(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.logo)) return false;
+  const { mediaId, url } = value.logo;
+  return (
+    typeof value.id === "string" &&
+    // A record with another kind of id would have its whole batch refused.
+    RECORD_ID.test(value.id) &&
+    typeof mediaId === "string" &&
+    MEDIA_ID.test(mediaId) &&
+    typeof url === "string"
   );
 }
 

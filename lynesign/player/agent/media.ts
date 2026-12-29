@@ -9,7 +9,7 @@ import { createLock, createStore } from "./store";
 
 const DEFAULT_RESERVE_BYTES = 200 * 1024 * 1024;
 // Ids come from the server and become file names.
-const MEDIA_ID = /^[a-z0-9]+$/;
+export const MEDIA_ID = /^[a-z0-9]+$/;
 
 type Outcome = "saved" | "unavailable" | "pending" | "lowSpace";
 type FileInfo = { contentType: string; size: number };
@@ -27,6 +27,10 @@ export function createMediaCache(
   // A prune must not delete the file a download is writing. Reading a file does
   // not wait, so playback carries on during a long download.
   const exclusive = createLock();
+  // Downloads on the side take turns of their own, so that a slow one never holds
+  // back the content. A prune does not wait for them: it passes over their files.
+  const aside = createLock();
+  const writingAside = new Set<string>();
   // Why each file could not be downloaded, as last logged: a retry that fails
   // the same way says nothing.
   const failures = new Map<string, string>();
@@ -99,26 +103,40 @@ export function createMediaCache(
     }
   }
 
+  async function fetchAll(assets: { id: string; url: string }[]) {
+    const urls = new Map(assets.map((asset) => [asset.id, asset.url]));
+    for (const id of urls.keys()) pathOf(id);
+
+    const result = {
+      saved: new Set<string>(),
+      unavailable: new Set<string>(),
+      pending: new Set<string>(),
+      lowSpace: false,
+    };
+    await mkdir(dir, { recursive: true });
+    for (const [id, url] of urls) {
+      const outcome = (await openFile(id)) ? "saved" : await download(id, url);
+      if (outcome === "saved") failures.delete(id);
+      if (outcome === "lowSpace") result.lowSpace = true;
+      else result[outcome].add(id);
+    }
+    return result;
+  }
+
   return {
     ensure(assets: { id: string; url: string }[]) {
-      return exclusive(async () => {
-        const urls = new Map(assets.map((asset) => [asset.id, asset.url]));
-        for (const id of urls.keys()) pathOf(id);
+      return exclusive(() => fetchAll(assets));
+    },
 
-        const result = {
-          saved: new Set<string>(),
-          unavailable: new Set<string>(),
-          pending: new Set<string>(),
-          lowSpace: false,
-        };
-        await mkdir(dir, { recursive: true });
-        for (const [id, url] of urls) {
-          const outcome = (await openFile(id)) ? "saved" : await download(id, url);
-          if (outcome === "saved") failures.delete(id);
-          if (outcome === "lowSpace") result.lowSpace = true;
-          else result[outcome].add(id);
+    /** For small files that the content does not wait for. */
+    ensureAside(assets: { id: string; url: string }[]) {
+      return aside(async () => {
+        for (const { id } of assets) writingAside.add(id);
+        try {
+          return await fetchAll(assets);
+        } finally {
+          writingAside.clear();
         }
-        return result;
       });
     },
 
@@ -135,7 +153,9 @@ export function createMediaCache(
         }
         const wanted = new Set([...keep].flatMap((id) => [id, `${id}.json`]));
         for (const name of names) {
-          if (!wanted.has(name)) await rm(join(dir, name), { force: true });
+          // A file's name starts with its id.
+          if (wanted.has(name) || writingAside.has(name.split(".", 1)[0])) continue;
+          await rm(join(dir, name), { force: true });
         }
       });
     },

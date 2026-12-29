@@ -46,7 +46,7 @@ test("register, add a location and screen, pair it, and see it online", async ({
   await page.getByRole("button", { name: /add location/i }).first().click();
   await page.getByLabel("Name", { exact: true }).fill("Head Office");
   await page.getByRole("button", { name: /create location/i }).click();
-  await expect(page.getByRole("cell", { name: "Head Office" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Head Office", exact: true })).toBeVisible();
 
   // --- Add a screen ----------------------------------------------------------
   await page.goto("/screens");

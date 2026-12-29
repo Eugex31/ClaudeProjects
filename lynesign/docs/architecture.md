@@ -764,6 +764,10 @@ A paired player POSTs a batch of airings with its bearer device token. The route
 The response is `{ accepted, duplicates, dropped }`: `accepted` is the `createMany` count,
 `duplicates` is `kept - accepted`, `dropped` is the count outside the window.
 
+An event with `source: "break"` is stored as a `SponsorPlay` row, not a `PlaybackEvent` (see
+[Screen breaks](#screen-breaks)). `accepted` and `duplicates` count both tables, and `dropped`
+also counts breaks that name no sponsor there is.
+
 ### Compute-on-read reporting
 
 There are no rollup tables. Four functions read the raw rows through the tenant facade, each
@@ -801,7 +805,8 @@ functions read instead, with the raw rows kept only for the retention window.
 `prunePlaybackEvents` (`src/worker/jobs/prunePlaybackEvents.ts`) hard-deletes rows whose
 `airedAt` is older than 90 days. It runs unscoped across every organization, writes no audit
 row (a periodic retention delete is not an organization action), and the worker fires it
-every hour (`PRUNE_PLAYBACK_INTERVAL_MS`).
+every hour (`PRUNE_PLAYBACK_INTERVAL_MS`). The same job deletes `SponsorPlay` rows older than
+400 days.
 
 ### Authorization
 
@@ -889,7 +894,7 @@ page asks it for the state every 2 seconds and reports what it has shown. Canvas
 by `src/components/player/canvas-player.tsx`, the renderer of the dashboard preview.
 
 **On the card** (`/var/lib/lynesign-player`): the server address, the pairing, the last sync
-answer, the media files by asset id, and the unsent play records. Each is written so that a
+answer, the media files by asset id, the sponsor logos, and the unsent play records. Each is written so that a
 power cut leaves the old value or the new one. New content is downloaded whole before the
 screen switches to it, and only a "token not recognized" answer from the server erases it.
 
@@ -903,6 +908,56 @@ Chromium full screen, and opens it again if it exits.
 
 **End to end.** `src/test/e2e/player.spec.ts` runs the built program against the app through a
 proxy that it cuts, with the page in a real browser.
+
+## Screen breaks
+
+A break is a full-screen card between two items of a playlist. The first kind is the weather for
+the screen's location, with a sponsor's logo. Design:
+[`specs/2026-12-28-screen-breaks-weather-design.md`](specs/2026-12-28-screen-breaks-weather-design.md).
+
+**Data.** Migrations `prisma/migrations/20261228*`.
+
+| Table or column | Holds |
+| --- | --- |
+| `Location.matchedPlace` | the place the coordinates were looked up for |
+| `WeatherForecast` | one forecast per place, shared by every screen there |
+| `Sponsor` | name, logo, first and last day, states (none means everywhere), on or off |
+| `BreakSettings` | how often breaks happen and how long they last, for the whole platform (3 minutes and 15 seconds until changed) |
+| `Screen.breaksEnabled` | the customer's switch for a screen, on by default |
+| `SponsorPlay` | one row per break shown with a sponsor's logo |
+
+The global tables belong to no organization and carry no row-level security.
+
+**Where and what.** Saving a location looks its city and state up in Census data shipped with the
+app (`src/lib/places`), so no key or network is needed. A few cities whose Census point is far
+from downtown have it set by hand in `scripts/build-places.mjs`. Townships and New York City
+boroughs are not in the Census place data, so they get no weather unless a nearby city is entered.
+Only US locations get weather. It comes from the US National Weather Service
+(`src/lib/weather/nws.ts`), which needs no key but asks callers to name themselves with
+`WEATHER_USER_AGENT`. A forecast is fetched at most every 30 minutes and is not shown once it is 3
+hours old. A fetch has 30 seconds, because the service is slow on a first request for a place, but
+a sync waits no more than 5: a saved forecast still young enough is sent at once while it
+refreshes, and with none the screen gets its card on a later sync.
+
+**Sync.** `GET /api/player/sync` carries `breaks: BreakPlan | null` (`src/lib/breaks/types.ts`)
+beside the content. It is null for a canvas, an empty screen, a screen with breaks off and a
+location with no weather. Breaks are not part of the content, so a new forecast never restarts it.
+
+**On the screen.** The program takes breaks only from a sync of its current run: after a restart
+there are none until one succeeds, because a Pi 4 cannot tell how old a saved forecast is. It
+ages the forecast by the server's time carried forward on a monotonic clock, and lists a sponsor
+once its logo is on the card. The page shows the card after the item that is playing once the
+interval has passed, counted from the end of the last break. Sponsors take turns. A page the
+program has not answered for 5 minutes drops its breaks and plays on.
+
+**Admin.** `/admin/breaks` (`breaks.manage`: Owner and Manager) edits sponsors and the two
+numbers, and shows each sponsor's plays per day, in the screen's own time zone, for the last 30
+days. A logo is a PNG or JPEG of at most 500 KB and 4000 pixels a side. Customers switch a
+screen's breaks on **Screens** (`screen.update`).
+
+**Counts.** A break reaches `POST /api/player/events` as `source: "break"` with a `sponsorId` and
+no content ids, and is stored as a `SponsorPlay`. The counts trust what screens report. Rows are
+pruned after 400 days.
 
 ## Platform admin
 
@@ -929,6 +984,7 @@ who is not on the team. What each may do is one table, `src/lib/platform/permiss
 | Suspend and reactivate | `org.suspend` | Yes | Yes | No |
 | Make an account free, or change a free one | `plan.free` | Yes | No | No |
 | Manage the admin team | `team.manage` | Yes | No | No |
+| Manage breaks and sponsors | `breaks.manage` | Yes | Yes | No |
 
 Every read and action calls `requirePlatform(permission)`, or checks `platformCan` for the
 limits inside one (`lib/admin/organizations`, `lib/platform/team`). The pages show only the
@@ -1025,6 +1081,7 @@ an existing row already miss it through the tenant client.
 | `DATABASE_POOL_MAX` | `pg` pool size | Optional, defaults to 10. Must parse as a positive integer; a non-numeric value throws at startup rather than silently falling back. |
 | `SEED_SUPERADMIN_EMAIL` | Platform Owner address for `db:seed` | Optional, defaults to `admin@lynesign.local`. |
 | `SEED_SUPERADMIN_PASSWORD` | Platform Owner password for `db:seed` | Required when `NODE_ENV=production`; without it the seed skips the Owner instead of using the dev default. |
+| `WEATHER_USER_AGENT` | How the server names itself to the US National Weather Service | Optional, defaults to `LyneSign-signage`. Never a person's email address. |
 | `E2E_BUILD` | Set by the Playwright web server only | Switches `next.config.ts` off `output: "standalone"` so `next start` works. |
 | `STORAGE_ENDPOINT` | S3-compatible endpoint URL | Set for MinIO (local dev, test, CI); unset for real AWS S3. Its presence also switches the client to path-style addressing. |
 | `STORAGE_REGION` | S3 region | Defaults to `us-east-1`. |

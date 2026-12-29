@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 import { prisma } from "@/lib/db/root";
 import { hashDeviceToken } from "@/lib/pairing";
+import { clearBreaks, seedForecast, sponsor, winterHaven } from "@/test/helpers/breaks";
 
 vi.stubEnv("APP_ENCRYPTION_KEY", "test-key-please-change");
 
@@ -305,5 +306,131 @@ describe("POST /api/player/events", () => {
     const res = await callEvents(undefined, { events: [event({})] });
     expect(res.status).toBe(401);
     expect(await res.json()).toHaveProperty("title");
+  });
+});
+
+describe("POST /api/player/events with break plays", () => {
+  beforeEach(clearBreaks);
+  afterEach(clearBreaks);
+
+  /** 2 AM UTC two days ago: the evening before in the US, the same day in Tokyo. */
+  function lateEvening(): { airedAt: string; utcDay: string; dayBefore: string } {
+    const at = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    at.setUTCHours(2, 0, 0, 0);
+    const before = new Date(at.getTime() - 24 * 60 * 60 * 1000);
+    return {
+      airedAt: at.toISOString(),
+      utcDay: at.toISOString().slice(0, 10),
+      dayBefore: before.toISOString().slice(0, 10),
+    };
+  }
+
+  /** A break record as a player sends it: a sponsor and no content ids. */
+  const breakEvent = (screenId: string, sponsorId: string, over: Record<string, unknown> = {}) => ({
+    id: `evt-${rand()}`,
+    screenId,
+    source: "break",
+    sponsorId,
+    airedAt: new Date().toISOString(),
+    durationSeconds: 15,
+    ...over,
+  });
+
+  async function setUp(location: Parameters<typeof winterHaven>[1] = {}) {
+    const token = `breaks-${Date.now()}-${rand()}`;
+    const seeded = await seed(token);
+    const here = await winterHaven(seeded.org.id, location);
+    await prisma.screen.update({ where: { id: seeded.screen.id }, data: { locationId: here.id } });
+    return { ...seeded, token, acme: await sponsor() };
+  }
+
+  const dayOfOnlyPlay = async () => {
+    const plays = await prisma.sponsorPlay.findMany();
+    expect(plays).toHaveLength(1);
+    return plays[0].day.toISOString().slice(0, 10);
+  };
+
+  it("stores a sponsor play and no playback event", async () => {
+    const { token, screen, acme } = await setUp();
+    const aired = breakEvent(screen.id, acme.id);
+
+    const res = await callEvents(token, { events: [aired] });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1, duplicates: 0, dropped: 0 });
+    expect(await prisma.sponsorPlay.findMany()).toEqual([
+      {
+        id: aired.id,
+        sponsorId: acme.id,
+        screenId: screen.id,
+        day: expect.any(Date),
+        airedAt: new Date(aired.airedAt),
+        durationSeconds: 15,
+      },
+    ]);
+    expect(await prisma.playbackEvent.count({ where: { screenId: screen.id } })).toBe(0);
+  });
+
+  it("dates a play in the time zone of the screen's forecast", async () => {
+    const { token, screen, acme } = await setUp({ timeZone: "Asia/Tokyo" });
+    await seedForecast(new Date(), "America/New_York");
+    const { airedAt, dayBefore } = lateEvening();
+
+    await callEvents(token, { events: [breakEvent(screen.id, acme.id, { airedAt })] });
+
+    expect(await dayOfOnlyPlay()).toBe(dayBefore);
+  });
+
+  it("dates a play in the location's time zone when there is no forecast", async () => {
+    const { token, screen, acme } = await setUp({ timeZone: "America/Chicago" });
+    const { airedAt, dayBefore } = lateEvening();
+
+    await callEvents(token, { events: [breakEvent(screen.id, acme.id, { airedAt })] });
+
+    expect(await dayOfOnlyPlay()).toBe(dayBefore);
+  });
+
+  it("dates a play in UTC, and keeps the batch, when the location's zone is unknown", async () => {
+    const { token, screen, acme } = await setUp({ timeZone: "Nowhere/Special" });
+    const { airedAt, utcDay } = lateEvening();
+
+    const res = await callEvents(token, {
+      events: [breakEvent(screen.id, acme.id, { airedAt })],
+    });
+
+    expect(res.status).toBe(200);
+    expect(await dayOfOnlyPlay()).toBe(utcDay);
+  });
+
+  it("counts a batch sent twice once", async () => {
+    const { token, screen, asset, acme } = await setUp();
+    const batch = {
+      events: [
+        breakEvent(screen.id, acme.id),
+        event({ screenId: screen.id, mediaAssetId: asset.id }),
+      ],
+    };
+
+    await callEvents(token, batch);
+    const replay = await callEvents(token, batch);
+
+    expect(await replay.json()).toEqual({ accepted: 0, duplicates: 2, dropped: 0 });
+    expect(await prisma.sponsorPlay.count()).toBe(1);
+  });
+
+  it("drops a break with an unknown or no sponsor and keeps the rest of the batch", async () => {
+    const { token, screen, asset, acme } = await setUp();
+    const content = event({ screenId: screen.id, mediaAssetId: asset.id });
+    const known = breakEvent(screen.id, acme.id);
+    const unknown = breakEvent(screen.id, `c${"0".repeat(24)}`);
+    const none = breakEvent(screen.id, acme.id, { sponsorId: undefined });
+
+    const res = await callEvents(token, { events: [unknown, content, none, known] });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 2, duplicates: 0, dropped: 2 });
+    expect((await prisma.sponsorPlay.findMany()).map((p) => p.id)).toEqual([known.id]);
+    const stored = await prisma.playbackEvent.findMany({ where: { screenId: screen.id } });
+    expect(stored.map((e) => e.id)).toEqual([content.id]);
   });
 });

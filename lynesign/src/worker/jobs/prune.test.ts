@@ -109,4 +109,36 @@ describe("prunePlaybackEvents", () => {
     expect(await prunePlaybackEvents(NOW)).toEqual({ pruned: 2 });
     expect(await prisma.playbackEvent.count()).toBe(0);
   });
+
+  it("deletes sponsor plays older than 400 days, in batches", async () => {
+    const sponsor = await prisma.sponsor.create({
+      data: {
+        name: "Acme Coffee",
+        logoId: "prunelogo",
+        logoKey: "platform/sponsors/prunelogo.png",
+        startsOn: NOW,
+        endsOn: NOW,
+        states: [],
+      },
+    });
+    const play = (id: string, daysAgo: number) => {
+      const airedAt = new Date(NOW.getTime() - daysAgo * DAY_MS);
+      return {
+        id,
+        sponsorId: sponsor.id,
+        screenId: "screen-1",
+        day: airedAt,
+        airedAt,
+        durationSeconds: 15,
+      };
+    };
+    await prisma.sponsorPlay.createMany({
+      data: [play("old-1", 401), play("old-2", 450), play("old-3", 900), play("kept", 399)],
+    });
+
+    expect(await prunePlaybackEvents(NOW, 2)).toEqual({ pruned: 3 });
+
+    expect((await prisma.sponsorPlay.findMany()).map((p) => p.id)).toEqual(["kept"]);
+    expect(await prunePlaybackEvents(NOW, 2)).toEqual({ pruned: 0 });
+  });
 });

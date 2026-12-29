@@ -1,12 +1,16 @@
 // Plays a playlist on the screen, one item at a time. An item keeps the link it
 // started with for the whole of its turn, so a file that finishes downloading or
 // a renewed link never starts it over. An item that cannot be played loses its
-// turn and gets another one on the next round.
+// turn and gets another one on the next round. When a break is due, it goes
+// between two items: an item is never cut short for one.
 
 import * as React from "react";
 
 import { useReleaseVideo } from "../../src/components/player/use-release-video";
 import type { ManifestItem } from "../../src/lib/player/manifest";
+import type { WeatherView } from "../../src/lib/weather/types";
+import type { PlayerBreaks } from "../shared/protocol";
+import { WeatherCard } from "./weather-card";
 
 /** Seconds for a picture or web page whose duration is not positive. */
 const MIN_STILL_SECONDS = 3;
@@ -75,7 +79,27 @@ export interface PlaylistPlayerProps {
   online: boolean;
   /** Called each time an item has had its turn on screen. */
   onShown: (item: ManifestItem, startedAt: Date, seconds: number) => void;
+  /** Null for no breaks. */
+  breaks: PlayerBreaks | null;
+  /** Called each time a break has had a sponsor's logo on screen. */
+  onBreakShown: (sponsorId: string, startedAt: Date, seconds: number) => void;
+  /** Outlives this player, which is replaced when the content changes. */
+  breakLogRef: React.RefObject<BreakLog>;
 }
+
+/** What a screen remembers about its breaks from one content to the next. */
+export type BreakLog = {
+  /**
+   * When the last break was on screen, or before the first one, when content
+   * first was. On the clock that never jumps, unlike the wall clock of a Pi 4.
+   */
+  last: number | null;
+  /** How many breaks have had a sponsor, which says whose turn it is. */
+  turns: number;
+};
+
+/** A break on screen, with what it had when it began. */
+type Pause = { seconds: number; sponsor: PlayerBreaks["sponsors"][number] | null };
 
 type Turn = {
   /** Counts up, so that every turn gets elements of its own. */
@@ -103,13 +127,21 @@ export function PlaylistPlayer({
   items,
   online,
   onShown,
+  breaks,
+  onBreakShown,
+  breakLogRef,
 }: PlaylistPlayerProps): React.JSX.Element {
   const [turn, setTurn] = React.useState(FIRST_TURN);
+  const [pause, setPause] = React.useState<Pause | null>(null);
+
+  React.useEffect(() => {
+    breakLogRef.current.last ??= performance.now();
+  }, [breakLogRef]);
 
   const canShow = (item: ManifestItem) => online || item.kind !== "WEB";
   const count = items.filter(canShow).length;
 
-  if (turn.over && !turn.resting && count > 0) {
+  if (turn.over && !turn.resting && !pause && count > 0) {
     const index = nextIndex(items, turn, canShow);
     setTurn({ ...turn, number: turn.number + 1, item: items[index], index, over: false });
   }
@@ -136,9 +168,21 @@ export function PlaylistPlayer({
     });
   };
 
+  /** The break to show now that an item has had its turn, or null when none is due. */
+  const dueBreak = (): Pause | null => {
+    const log = breakLogRef.current;
+    if (!breaks || count === 0 || log.last === null) return null;
+    if (performance.now() - log.last < breaks.everySeconds * 1000) return null;
+    // Counts from here too, in case a change of content cuts this one short.
+    log.last = performance.now();
+    const { sponsors } = breaks;
+    const sponsor = sponsors.length > 0 ? sponsors[log.turns++ % sponsors.length] : null;
+    return { seconds: breaks.seconds, sponsor };
+  };
+
   const onScreen = turn.over ? null : turn.item;
   // After a failed round the idle screen stays up until something can be seen.
-  const idle = onScreen === null || (turn.failures > 0 && turn.failures >= count);
+  const idle = !pause && (onScreen === null || (turn.failures > 0 && turn.failures >= count));
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
@@ -149,7 +193,23 @@ export function PlaylistPlayer({
           onStarted={started}
           onDone={(shown) => {
             finish(turn.number, shown === null);
-            if (shown) onShown(onScreen, shown.startedAt, shown.seconds);
+            if (!shown) return;
+            onShown(onScreen, shown.startedAt, shown.seconds);
+            setPause(dueBreak());
+          }}
+        />
+      )}
+      {pause && (
+        <Break
+          seconds={pause.seconds}
+          logoUrl={pause.sponsor?.logoUrl ?? null}
+          weather={breaks?.weather ?? null}
+          onDone={(withLogo) => {
+            breakLogRef.current.last = performance.now();
+            setPause(null);
+            if (pause.sponsor && withLogo) {
+              onBreakShown(pause.sponsor.id, withLogo.startedAt, withLogo.seconds);
+            }
           }}
         />
       )}
@@ -183,22 +243,67 @@ type SlideProps = {
   onDone: (shown: Shown) => void;
 };
 
-/** One turn of one item. It calls onDone once. */
-function Slide({ item, onStarted, onDone }: SlideProps) {
+/** Runs `callback` the first time only, and never changes identity. */
+function useOnce<T>(callback: (value: T) => void): (value: T) => void {
   // Read through a ref, so that a re-render never restarts a timer.
-  const latest = React.useRef(onDone);
+  const latest = React.useRef(callback);
   React.useEffect(() => {
-    latest.current = onDone;
+    latest.current = callback;
   });
   const done = React.useRef(false);
-  const finish = React.useCallback((shown: Shown) => {
+  return React.useCallback((value: T) => {
     if (done.current) return;
     done.current = true;
-    latest.current(shown);
+    latest.current(value);
   }, []);
+}
+
+/** One turn of one item. It calls onDone once. */
+function Slide({ item, onStarted, onDone }: SlideProps) {
+  const finish = useOnce(onDone);
 
   const View = item.kind === "VIDEO" ? Clip : Still;
   return <View item={item} onStarted={onStarted} finish={finish} />;
+}
+
+type BreakProps = {
+  seconds: number;
+  logoUrl: string | null;
+  /** Null once there is none to show, which ends the break. */
+  weather: WeatherView | null;
+  /** Told what was shown with the logo drawn, or null when it never was. */
+  onDone: (withLogo: Shown) => void;
+};
+
+/** One break. It calls onDone once. */
+function Break({ seconds, logoUrl, weather, onDone }: BreakProps) {
+  const [start] = React.useState(() => ({ date: new Date(), at: performance.now() }));
+  const logoDrawn = React.useRef(false);
+  const finish = useOnce((shownFor: number) =>
+    onDone(logoDrawn.current ? { startedAt: start.date, seconds: shownFor } : null),
+  );
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => finish(seconds), seconds * 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds, finish]);
+
+  // Before the browser paints, so that no empty screen is seen.
+  const gone = weather === null;
+  React.useLayoutEffect(() => {
+    if (gone) finish(Math.round((performance.now() - start.at) / 1000));
+  }, [gone, start, finish]);
+
+  if (!weather) return null;
+  return (
+    <WeatherCard
+      weather={weather}
+      logoUrl={logoUrl}
+      onLogoDrawn={() => {
+        logoDrawn.current = true;
+      }}
+    />
+  );
 }
 
 type ViewProps = {

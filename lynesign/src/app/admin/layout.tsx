@@ -17,6 +17,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         ...(platformCan(user.platformRole, "team.manage")
           ? [{ href: "/admin/team", label: "Team", icon: "users" }]
           : []),
+        ...(platformCan(user.platformRole, "breaks.manage")
+          ? [{ href: "/admin/breaks", label: "Breaks", icon: "campaigns" }]
+          : []),
       ]}
       orgs={[]}
       user={{ email: user.email }}

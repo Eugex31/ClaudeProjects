@@ -289,6 +289,8 @@ model Location {
   countryCode     String?
   latitude        Float?
   longitude       Float?
+  /// The place the coordinates were looked up for, such as "Winter Haven, FL".
+  matchedPlace    String?
   timeZone        String   @default("UTC")
   locale          String   @default("en-US")
   temperatureUnit String?  @db.Char(1)
@@ -323,6 +325,8 @@ model Screen {
   nowPlaying          Json?
   nowPlayingAt        DateTime?    @db.Timestamptz(3)
   lowSpace            Boolean      @default(false)
+  /// Whether the screen shows breaks between its content.
+  breaksEnabled       Boolean      @default(true)
   canvasId            String?
   playlistId          String?
   pollIntervalSeconds Int          @default(60)
@@ -909,4 +913,59 @@ model PlaybackEvent {
   @@index([organizationId, canvasId, airedAt])
   @@index([screenId, airedAt])
   @@index([airedAt])
+}
+
+/// One forecast per place, keyed by "latitude,longitude" to 4 decimals. Global:
+/// no `organizationId`. `attemptedAt` is when the weather service was last asked,
+/// whether or not it answered.
+model WeatherForecast {
+  key         String    @id
+  timeZone    String?
+  data        Json?
+  fetchedAt   DateTime? @db.Timestamptz(3)
+  attemptedAt DateTime  @db.Timestamptz(3)
+}
+
+
+/// A sponsor of the breaks, shown from `startsOn` to `endsOn` inclusive in the
+/// given states, everywhere when there are none. Global: no `organizationId`.
+/// `logoId` is new for every uploaded logo, so a screen can name its copy by it.
+model Sponsor {
+  id        String   @id @default(cuid())
+  name      String
+  logoId    String   @unique
+  logoKey   String
+  startsOn  DateTime @db.Date
+  endsOn    DateTime @db.Date
+  states    String[]
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  plays SponsorPlay[]
+}
+
+/// One break a screen showed with this sponsor on it. Global: no
+/// `organizationId`. `id` is the player's event id, so a record sent twice counts
+/// once. `day` is the calendar date where the screen is. `screenId` is no
+/// relation, so that a sponsor's count outlives the screen.
+model SponsorPlay {
+  id              String   @id
+  sponsorId       String
+  screenId        String
+  day             DateTime @db.Date
+  airedAt         DateTime @db.Timestamptz(3)
+  durationSeconds Int
+
+  sponsor Sponsor @relation(fields: [sponsorId], references: [id], onDelete: Cascade)
+
+  @@index([day, sponsorId])
+  @@index([airedAt])
+}
+
+/// How often breaks happen, for the whole platform. One row, id `platform`, and
+/// none until it is first saved. Global: no `organizationId`.
+model BreakSettings {
+  id           String @id
+  everyMinutes Int    @default(3)
+  seconds      Int    @default(15)
 }

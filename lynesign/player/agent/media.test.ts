@@ -189,6 +189,32 @@ describe("createMediaCache", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it("never holds content back for a download on the side, nor deletes it halfway", async () => {
+    let finish = () => {};
+    const slow = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(40));
+        finish = () => {
+          controller.enqueue(new Uint8Array(60));
+          controller.close();
+        };
+      },
+    });
+    const { cache } = cacheFor((url) =>
+      url.includes("logo") ? media(slow, { length: 100 }) : media("picture"),
+    );
+    const logo = cache.ensureAside([asset("logo")]);
+    await vi.waitFor(async () => expect(await readdir(dir)).toContain("logo.part"));
+
+    expect((await cache.ensure([asset("a1")])).saved).toEqual(new Set(["a1"]));
+    await cache.prune(new Set());
+    expect(await readdir(dir)).toEqual(["logo.part"]);
+
+    finish();
+    expect((await logo).saved).toEqual(new Set(["logo"]));
+    expect(await cache.open("logo")).not.toBeNull();
+  });
+
   it("prune ignores a cache that was never written", async () => {
     const cache = createMediaCache(join(dir, "none"), { fetch, freeBytes: async () => 0 });
 

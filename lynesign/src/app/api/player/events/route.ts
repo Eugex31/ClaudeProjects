@@ -9,6 +9,7 @@ import {
   withinIngestWindow,
   type PlaybackEventInput,
 } from "@/lib/validation/analytics";
+import { sponsorPlayRows } from "./plays";
 
 const MAX_BATCH = 500;
 const MAX_BODY_BYTES = 512 * 1024; // about 500 events of well under 1KB each, generous
@@ -36,6 +37,11 @@ type ContentKey =
  * content id is checked against the reporting screen's organization before it is
  * persisted; an id that does not resolve is stored as null so a stale client
  * reference never dangles.
+ *
+ * An event with source "break" is a break that showed a sponsor. It is stored as
+ * a `SponsorPlay`, not a playback event. One whose sponsor does not exist is
+ * dropped and counted, and the rest of the batch is kept: a player throws away
+ * a whole batch that is refused.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -99,10 +105,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       const now = new Date();
-      const kept = events.filter((e) =>
+      const recent = events.filter((e) =>
         withinIngestWindow(new Date(e.airedAt), now),
       );
-      const dropped = events.length - kept.length;
+      const kept = recent.filter((e) => e.source !== "break");
+      const plays = await sponsorPlayRows(
+        screen,
+        recent.filter((e) => e.source === "break"),
+      );
+      const dropped = events.length - kept.length - plays.length;
 
       const org = screen.organizationId;
 
@@ -171,14 +182,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         durationSeconds: e.durationSeconds,
       }));
 
-      const result = await prisma.playbackEvent.createMany({
-        data: rows,
-        skipDuplicates: true,
-      });
+      const [result, played] = await Promise.all([
+        prisma.playbackEvent.createMany({ data: rows, skipDuplicates: true }),
+        prisma.sponsorPlay.createMany({ data: plays, skipDuplicates: true }),
+      ]);
+      const accepted = result.count + played.count;
 
       return NextResponse.json({
-        accepted: result.count,
-        duplicates: kept.length - result.count,
+        accepted,
+        duplicates: rows.length + plays.length - accepted,
         dropped,
       });
     } catch (err) {

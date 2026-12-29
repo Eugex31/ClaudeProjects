@@ -31,10 +31,15 @@ const RAW_PRISMA_ALLOWED = [
   "src/lib/admin/organizations.ts",
   // Global User, Session and PlatformInvitation rows; every export requires an Owner.
   "src/lib/platform/team.ts",
+  // Global Sponsor and BreakSettings tables and platform audit entries; a change
+  // or a list requires `breaks.manage`, the two reads a screen needs do not.
+  "src/lib/platform/sponsors.ts",
   // Unscoped fallback for platform-level audit rows with no organization.
   "src/lib/audit/index.ts",
   // OutboundEmail is a global, non-tenant queue.
   "src/lib/email/index.ts",
+  // WeatherForecast is a global, non-tenant cache table.
+  "src/lib/weather/cache.ts",
   // Slug uniqueness across all Organization rows.
   "src/lib/slug.ts",
   // Device-token auth: the caller is a screen, so no org context exists yet.

@@ -1,0 +1,56 @@
+import { format, parseISO } from "date-fns";
+
+import { requirePlatform } from "@/lib/auth/context";
+import { breakSettings, listSponsors, sponsorCounts } from "@/lib/platform/sponsors";
+import { storage } from "@/lib/storage";
+import { Heading } from "@/components/app/heading";
+import { PageHeader } from "@/components/app/page-header";
+import { BreakSettingsForm, SponsorDialog, SponsorTable } from "@/app/admin/breaks/breaks-view";
+
+export const metadata = { title: "Breaks" };
+
+/** A date column comes back as midnight UTC, so the day is read from that. */
+const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+const shown = (day: string) => format(parseISO(day), "d MMM yyyy");
+
+/** How often breaks happen and who sponsors them. For an Owner or a Manager. */
+export default async function AdminBreaksPage() {
+  await requirePlatform("breaks.manage");
+  const [settings, sponsors, counts] = await Promise.all([
+    breakSettings(),
+    listSponsors(),
+    sponsorCounts(),
+  ]);
+  const rows = await Promise.all(
+    sponsors.map(async ({ logoKey, startsOn, endsOn, ...sponsor }) => ({
+      ...sponsor,
+      logoUrl: await storage.createDownloadUrl(logoKey, 3600),
+      startsOn: dayOf(startsOn),
+      endsOn: dayOf(endsOn),
+      dates: `${shown(dayOf(startsOn))} to ${shown(dayOf(endsOn))}`,
+      plays: counts
+        .filter((c) => c.sponsorId === sponsor.id)
+        .map(({ day, count }) => ({ day: shown(day), count })),
+    })),
+  );
+
+  return (
+    <div className="space-y-8">
+      <PageHeader
+        title="Breaks"
+        description="Screens show the local weather in full between their content. Set how often that happens and who sponsors it."
+        actions={<SponsorDialog />}
+      />
+
+      <section className="space-y-3">
+        <Heading as="h2" lead="How often" />
+        <BreakSettingsForm {...settings} />
+      </section>
+
+      <section className="space-y-3">
+        <Heading as="h2" lead="Sponsors" />
+        <SponsorTable sponsors={rows} />
+      </section>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 
 import { requireRole } from "@/lib/auth/context";
+import { stalePage } from "@/lib/auth/stale-page";
 import { withOrgTransaction } from "@/lib/db/tenant";
 import { assertCanAddScreen } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
@@ -198,4 +199,45 @@ export async function setScreenContentSource(input: {
 
   revalidatePath("/screens");
   return { ok: true };
+}
+
+/**
+ * Switches the breaks between one screen's content on or off. Gated by
+ * `requireRole("screen.update")`. The arguments arrive through a server action,
+ * so neither is trusted to have its declared type, and the tenant facade makes
+ * another organization's screen id match nothing.
+ */
+export async function setScreenBreaks(
+  pageOrganizationId: string,
+  screenId: string,
+  enabled: boolean,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
+
+  const gone = { error: "That screen no longer exists." };
+  // Prisma drops an `undefined` filter, so an unchecked id could match any screen.
+  if (typeof screenId !== "string") return gone;
+  if (typeof enabled !== "boolean") return { error: "Choose on or off." };
+
+  const { count } = await ctx.db.screen.updateMany({
+    where: { id: screenId },
+    data: { breaksEnabled: enabled },
+  });
+  if (count === 0) return gone;
+
+  await writeAudit({
+    organizationId: ctx.organizationId,
+    actorType: "USER",
+    actorId: ctx.user.id,
+    action: "screen.setBreaks",
+    targetType: "Screen",
+    targetId: screenId,
+    metadata: { enabled },
+  });
+
+  revalidatePath("/screens");
+  return {};
 }

@@ -14,13 +14,16 @@ import { AddWebContentDialog } from "@/components/app/media/add-web-content-dial
 import { NewFolderDialog } from "@/components/app/media/new-folder-dialog";
 import { NewPlaylistDialog } from "@/components/app/playlists/new-playlist-dialog";
 import { createCanvas } from "@/app/(app)/canvas/actions";
-import { createLocation } from "@/app/(app)/locations/actions";
+import { createLocation, updateLocation } from "@/app/(app)/locations/actions";
 import { createFolder, createWebContent } from "@/app/(app)/media/actions";
 import { createPlaylist } from "@/app/(app)/playlists/actions";
 import { inviteMember } from "@/app/(app)/users/actions";
 
 vi.mock("@/app/(app)/canvas/actions", () => ({ createCanvas: vi.fn(async () => ({ id: "c1" })) }));
-vi.mock("@/app/(app)/locations/actions", () => ({ createLocation: vi.fn(async () => ({})) }));
+vi.mock("@/app/(app)/locations/actions", () => ({
+  createLocation: vi.fn(async () => ({})),
+  updateLocation: vi.fn(async () => ({})),
+}));
 vi.mock("@/app/(app)/media/actions", () => ({
   createFolder: vi.fn(async () => ({})),
   createWebContent: vi.fn(async () => ({})),
@@ -70,5 +73,36 @@ describe("a form drawn for an organization", () => {
     await submit(dialog, fields);
 
     expect(vi.mocked(action as () => unknown).mock.calls).toEqual([["o1", expect.anything()]]);
+  });
+});
+
+describe("the form that edits a location", () => {
+  it("is prefilled and names the organization and the location", async () => {
+    const location = {
+      id: "l1",
+      name: "Lobby",
+      parentId: null,
+      city: "Winter Haven",
+      region: "FL",
+      timeZone: "America/New_York",
+      locale: "en-US",
+    };
+    const parents = [
+      { id: "l1", name: "Lobby" },
+      { id: "l2", name: "HQ" },
+    ];
+    await submit(<LocationForm parents={parents} location={location} />, {});
+
+    const [[organizationId, locationId, sent]] = vi.mocked(updateLocation).mock.calls;
+    expect([organizationId, locationId]).toEqual(["o1", "l1"]);
+    expect(Object.fromEntries(sent)).toEqual({
+      name: "Lobby",
+      parentId: "",
+      city: "Winter Haven",
+      region: "FL",
+      timeZone: "America/New_York",
+      locale: "en-US",
+    });
+    expect(createLocation).not.toHaveBeenCalled();
   });
 });

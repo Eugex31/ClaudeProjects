@@ -4,7 +4,7 @@ import * as React from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
-import { createLocation } from "@/app/(app)/locations/actions";
+import { createLocation, updateLocation } from "@/app/(app)/locations/actions";
 import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,26 +18,44 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { US_STATES } from "@/lib/places/us-states";
+
+const SELECT_CLASS =
+  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export interface LocationFormParent {
   id: string;
   name: string;
 }
 
+/** The location being edited, as the form fills it in. */
+export interface LocationFormValues {
+  id: string;
+  name: string;
+  parentId: string | null;
+  city: string | null;
+  region: string | null;
+  timeZone: string;
+  locale: string;
+}
+
 export interface LocationFormProps {
   parents: LocationFormParent[];
+  /** Edits this location. Without it the form creates one. */
+  location?: LocationFormValues;
   triggerLabel?: string;
   triggerVariant?: React.ComponentProps<typeof Button>["variant"];
 }
 
 /**
- * "Add location" trigger plus the dialog that hosts the create form. Submits to
- * the {@link createLocation} server action; a returned `{ error }` is shown
- * inline and as a toast, and a success closes the dialog and lets the page
- * revalidate.
+ * "Add location" trigger, or "Edit" for an existing one, plus the dialog that
+ * hosts the form. Submits to the {@link createLocation} or
+ * {@link updateLocation} server action; a returned `{ error }` is shown inline
+ * and as a toast, and a success closes the dialog and lets the page revalidate.
  */
 export function LocationForm({
   parents,
+  location,
   triggerLabel = "Add location",
   triggerVariant = "default",
 }: LocationFormProps) {
@@ -51,13 +69,15 @@ export function LocationForm({
     const formData = new FormData(event.currentTarget);
     setError(null);
     startTransition(async () => {
-      const result = await createLocation(organizationId, formData);
+      const result = location
+        ? await updateLocation(organizationId, location.id, formData)
+        : await createLocation(organizationId, formData);
       if (result?.error) {
         setError(result.error);
         toast.error(result.error);
         return;
       }
-      toast.success("Location created.");
+      toast.success(location ? "Location saved." : "Location created.");
       setOpen(false);
     });
   }
@@ -71,14 +91,20 @@ export function LocationForm({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant={triggerVariant} size="sm">
-          <Plus aria-hidden />
-          {triggerLabel}
-        </Button>
+        {location ? (
+          <Button variant="ghost" size="sm" aria-label={`Edit ${location.name}`}>
+            Edit
+          </Button>
+        ) : (
+          <Button variant={triggerVariant} size="sm">
+            <Plus aria-hidden />
+            {triggerLabel}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add location</DialogTitle>
+          <DialogTitle>{location ? "Edit location" : "Add location"}</DialogTitle>
           <DialogDescription>
             Group your screens by site. Only a name is required.
           </DialogDescription>
@@ -96,7 +122,13 @@ export function LocationForm({
 
           <div className="space-y-1.5">
             <Label htmlFor="location-name">Name</Label>
-            <Input id="location-name" name="name" required autoFocus />
+            <Input
+              id="location-name"
+              name="name"
+              defaultValue={location?.name}
+              required
+              autoFocus
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -104,32 +136,65 @@ export function LocationForm({
             <select
               id="location-parent"
               name="parentId"
-              defaultValue=""
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              defaultValue={location?.parentId ?? ""}
+              className={SELECT_CLASS}
             >
               <option value="">None</option>
-              {parents.map((parent) => (
-                <option key={parent.id} value={parent.id}>
-                  {parent.name}
-                </option>
-              ))}
+              {parents
+                .filter((parent) => parent.id !== location?.id)
+                .map((parent) => (
+                  <option key={parent.id} value={parent.id}>
+                    {parent.name}
+                  </option>
+                ))}
             </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
+              <Label htmlFor="location-city">City</Label>
+              <Input id="location-city" name="city" defaultValue={location?.city ?? ""} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="location-state">State</Label>
+              <select
+                id="location-state"
+                name="region"
+                defaultValue={location?.region?.toUpperCase() ?? ""}
+                className={SELECT_CLASS}
+              >
+                <option value="">Outside the US</option>
+                {US_STATES.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
               <Label htmlFor="location-timezone">Time zone</Label>
-              <Input id="location-timezone" name="timeZone" defaultValue="UTC" />
+              <Input
+                id="location-timezone"
+                name="timeZone"
+                defaultValue={location?.timeZone ?? "UTC"}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="location-locale">Locale</Label>
-              <Input id="location-locale" name="locale" defaultValue="en-US" />
+              <Input
+                id="location-locale"
+                name="locale"
+                defaultValue={location?.locale ?? "en-US"}
+              />
             </div>
           </div>
 
           <DialogFooter showCloseButton>
             <Button type="submit" disabled={pending}>
-              {pending ? "Saving" : "Create location"}
+              {pending ? "Saving" : location ? "Save changes" : "Create location"}
             </Button>
           </DialogFooter>
         </form>

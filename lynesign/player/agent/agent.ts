@@ -9,12 +9,22 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { AiredEvent, AiredReport, PlayerState, Showing } from "../shared/protocol";
+import type { BreakPlan } from "../../src/lib/breaks/types";
+import { viewOf } from "../../src/lib/weather/view";
+import type {
+  AiredEvent,
+  AiredReport,
+  PlayableContent,
+  PlayerBreaks,
+  PlayerState,
+  Showing,
+} from "../shared/protocol";
 import { contentOf, mapFiles, type Content } from "./content";
 import type { createMediaCache } from "./media";
 import type { createQueue, QueuedEvent, SendOutcome } from "./queue";
 import {
   createServerClient,
+  isBreakPlan,
   isPairResponse,
   isSyncResponse,
   type HeartbeatBody,
@@ -67,6 +77,16 @@ type Session = {
   /** Identifies what content.json holds, and names its files. */
   stored: string;
   storedFiles: string[];
+  /**
+   * The breaks of the latest sync, and the last ones before it, whose card can
+   * still be on screen. Only from a sync of this run: after a restart there is
+   * no telling how old saved weather is.
+   */
+  breaks: BreakPlan | null;
+  lastBreaks: BreakPlan | null;
+  /** Sponsor logos on the card. */
+  logos: Set<string>;
+  fetchingLogos: boolean;
   syncing: Promise<void> | null;
   beating: Promise<void> | null;
   updating: boolean;
@@ -132,6 +152,10 @@ export function createAgent(deps: {
       unavailable: new Set(),
       stored: "",
       storedFiles: [],
+      breaks: null,
+      lastBreaks: null,
+      logos: new Set(),
+      fetchingLogos: false,
       syncing: null,
       beating: null,
       updating: false,
@@ -204,7 +228,47 @@ export function createAgent(deps: {
     s.newestSync = started;
     // Same playback, but its links and its source can be new.
     if (s.newest.key === s.active.key) s.active = s.newest;
+    // Before the update, whose clearing of the card must spare the logos.
+    if (s.breaks) s.lastBreaks = s.breaks;
+    s.breaks = isBreakPlan(result.data.breaks) ? result.data.breaks : null;
+    // A logo the plan has dropped is about to be deleted from the card.
+    const wanted = new Set(logoIds(s.breaks));
+    for (const id of s.logos) if (!wanted.has(id)) s.logos.delete(id);
+    void fetchLogos(s);
     void update(s);
+  }
+
+  /** Brings the sponsors' logos to the card. The next sync tries again for one that fails. */
+  async function fetchLogos(s: Session): Promise<void> {
+    if (s.fetchingLogos) return;
+    s.fetchingLogos = true;
+    await attempt("Downloading the sponsor logos", async () => {
+      for (const { logo } of s.breaks?.sponsors ?? []) {
+        const { saved } = await media.ensureAside([{ id: logo.mediaId, url: logo.url }]);
+        if (session !== s) return;
+        if (saved.has(logo.mediaId)) s.logos.add(logo.mediaId);
+        else s.logos.delete(logo.mediaId);
+      }
+    });
+    s.fetchingLogos = false;
+  }
+
+  /** The breaks as they are to be shown now, beside what is on screen. */
+  function breaksNow(s: Session, content: PlayableContent): PlayerBreaks | null {
+    const plan = s.breaks;
+    // Without the server's time there is no telling how old the weather is.
+    if (!plan || serverClock === null || content.kind !== "playlist") return null;
+    const now = new Date(serverClock.time + (deps.uptime() - serverClock.at));
+    const weather = viewOf(plan.card, now);
+    if (!weather) return null;
+    return {
+      everySeconds: plan.everySeconds,
+      seconds: plan.seconds,
+      weather,
+      sponsors: plan.sponsors
+        .filter(({ logo }) => s.logos.has(logo.mediaId))
+        .map(({ id, logo }) => ({ id, logoUrl: `/media/${logo.mediaId}` })),
+    };
   }
 
   /** Brings the screen to the newest content. One at a time per session. */
@@ -234,7 +298,8 @@ export function createAgent(deps: {
         if (session !== s) return;
         // Kept: what is on screen and what a restart would show. They differ
         // when the card refused the write, which this pruning may well cure.
-        await media.prune(new Set([...s.active.files.keys(), ...s.storedFiles]));
+        const kept = [...s.active.files.keys(), ...s.storedFiles, ...logoIds(s.breaks)];
+        await media.prune(new Set(kept));
         // The next sync tries the write again.
         if (!written) return;
         // A sync during the last steps can have brought new content or a new source.
@@ -403,11 +468,13 @@ export function createAgent(deps: {
 
     state(): PlayerState {
       if (session === null) return { status: "unpaired", serverUrl };
+      const content = visible(session);
       return {
         status: "ready",
         online: session.online,
         contentKey: session.active.key,
-        content: visible(session),
+        content,
+        breaks: breaksNow(session, content),
       };
     },
 
@@ -455,24 +522,19 @@ export function createAgent(deps: {
     async aired(report: AiredReport): Promise<void> {
       const s = session;
       if (s === null) return;
-      const content = [s.active, s.previous].find((c) => c?.key === report.contentKey);
-      const source = content?.origin.source ?? "none";
-      if (!content || source === "none") return;
+      const credit = creditFor(s, report);
+      if (credit === null) return;
 
       // One bad record would make the server reject its whole batch.
-      const { mediaAssetId } = report;
       const airedAt = new Date(report.startedAt);
       const durationSeconds = Math.round(report.durationSeconds);
-      if (mediaAssetId !== null && !hasAsset(content, mediaAssetId)) return;
       if (Number.isNaN(airedAt.getTime())) return;
       if (!(durationSeconds >= 0 && durationSeconds <= MAX_DURATION_SECONDS)) return;
 
       await queue.add({
-        ...content.origin,
+        ...credit,
         id: randomUUID(),
         screenId: s.screenId,
-        source,
-        mediaAssetId,
         airedAt: airedAt.toISOString(),
         durationSeconds,
         // The report arrives as the turn ends, so it began this long before now.
@@ -480,6 +542,26 @@ export function createAgent(deps: {
       });
     },
   };
+}
+
+/** Whom a play record is for, or null when the report names nothing that was sent here. */
+function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId }: AiredReport) {
+  if (sponsorId !== undefined) {
+    const known = [s.breaks, s.lastBreaks].some((plan) =>
+      plan?.sponsors.some((sponsor) => sponsor.id === sponsorId),
+    );
+    return known ? { source: "break" as const, sponsorId } : null;
+  }
+
+  const content = [s.active, s.previous].find((c) => c?.key === contentKey);
+  const source = content?.origin.source ?? "none";
+  if (!content || source === "none") return null;
+  if (mediaAssetId !== null && !hasAsset(content, mediaAssetId)) return null;
+  return { ...content.origin, source, mediaAssetId };
+}
+
+function logoIds(plan: BreakPlan | null): string[] {
+  return plan?.sponsors.map((sponsor) => sponsor.logo.mediaId) ?? [];
 }
 
 function identityOf(content: Content): string {

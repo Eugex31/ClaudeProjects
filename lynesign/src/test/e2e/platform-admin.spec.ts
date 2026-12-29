@@ -106,7 +106,7 @@ test("suspend, reactivate, free and open a customer's account", async ({
   await expect(banner).toBeVisible();
 
   await admin.goto("/screens");
-  await expect(admin.getByRole("cell", { name: SCREEN_NAME })).toBeVisible();
+  await expect(admin.getByRole("cell", { name: SCREEN_NAME, exact: true })).toBeVisible();
   await expect(banner).toBeVisible();
 
   await admin.getByRole("button", { name: "Leave" }).click();

@@ -15,7 +15,9 @@ export const INGEST_LOOKBACK_DAYS = 30;
 const eventId = z.string().min(1).max(64);
 const screenId = z.string().cuid();
 const contentId = z.string().cuid().nullish();
-const eventSource = z.enum(["playlist", "campaign", "schedule", "canvas"]);
+// A "break" record is a break that showed a sponsor: it names the sponsor and no
+// content.
+const eventSource = z.enum(["playlist", "campaign", "schedule", "canvas", "break"]);
 const isoDateTime = z.string().datetime();
 const duration = z.number().int().min(0).max(86400);
 
@@ -27,6 +29,7 @@ export const playbackEventSchema = z.object({
   campaignId: contentId,
   scheduleRuleId: contentId,
   canvasId: contentId,
+  sponsorId: contentId,
   source: eventSource,
   airedAt: isoDateTime,
   durationSeconds: duration,

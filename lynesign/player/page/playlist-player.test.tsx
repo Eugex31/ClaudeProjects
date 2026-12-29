@@ -3,10 +3,12 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ManifestItem } from "../../src/lib/player/manifest";
-import { PlaylistPlayer } from "./playlist-player";
+import type { PlayerBreaks } from "../shared/protocol";
+import { type BreakLog, PlaylistPlayer } from "./playlist-player";
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // The time between breaks is kept on the clock that never jumps.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   vi.setSystemTime(new Date("2026-03-01T12:00:00Z"));
 });
 
@@ -36,20 +38,40 @@ const image = (id: string, seconds = 5, url?: string) => item(id, "IMAGE", secon
 const video = (id: string, seconds = 0, url?: string) => item(id, "VIDEO", seconds, url);
 const web = (id: string, seconds = 5) => item(id, "WEB", seconds, `https://${id}.test/`);
 
-function mount(items: ManifestItem[], online = true) {
+const newLog = (): React.RefObject<BreakLog> => ({ current: { last: null, turns: 0 } });
+
+function mount(
+  items: ManifestItem[],
+  online = true,
+  breaks: PlayerBreaks | null = null,
+  log = newLog(),
+) {
   const onShown = vi.fn();
-  const view = render(<PlaylistPlayer items={items} online={online} onShown={onShown} />);
+  const onBreakShown = vi.fn();
+  const element = (next: ManifestItem[], nextOnline: boolean, nextBreaks: PlayerBreaks | null) => (
+    <PlaylistPlayer
+      items={next}
+      online={nextOnline}
+      onShown={onShown}
+      breaks={nextBreaks}
+      onBreakShown={onBreakShown}
+      breakLogRef={log}
+    />
+  );
+  const view = render(element(items, online, breaks));
   const one = <T extends Element>(selector: string) => view.container.querySelector<T>(selector);
   return {
     ...view,
     onShown,
+    onBreakShown,
+    card: () => within(view.container).queryByTestId("weather-card"),
     img: () => one<HTMLImageElement>("img"),
     video: () => one<HTMLVideoElement>("video"),
     frame: () => one<HTMLIFrameElement>("iframe"),
     src: () => one("img, video, iframe")?.getAttribute("src") ?? null,
     idle: () => within(view.container).queryByLabelText("LyneSign") !== null,
-    update: (next: ManifestItem[], nextOnline = online) =>
-      view.rerender(<PlaylistPlayer items={next} online={nextOnline} onShown={onShown} />),
+    update: (next: ManifestItem[], nextOnline = online, nextBreaks = breaks) =>
+      view.rerender(element(next, nextOnline, nextBreaks)),
   };
 }
 
@@ -168,7 +190,14 @@ describe("a video's decoder", () => {
   it("stays with a video that React mounts twice, as it does in development", async () => {
     const view = render(
       <React.StrictMode>
-        <PlaylistPlayer items={[video("a")]} online onShown={vi.fn()} />
+        <PlaylistPlayer
+          items={[video("a")]}
+          online
+          onShown={vi.fn()}
+          breaks={null}
+          onBreakShown={vi.fn()}
+          breakLogRef={newLog()}
+        />
       </React.StrictMode>,
     );
     await act(async () => {});
@@ -485,5 +514,223 @@ describe("PlaylistPlayer", () => {
     advance(5000);
 
     expect(player.src()).toBe("/media/c");
+  });
+});
+
+describe("breaks", () => {
+  const breaks = (sponsorIds = ["acme"], everySeconds = 180): PlayerBreaks => ({
+    everySeconds,
+    seconds: 15,
+    weather: {
+      place: "Winter Haven",
+      unit: "F",
+      now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
+      today: { high: 62, low: 47 },
+      hours: [],
+      days: [],
+    },
+    sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}` })),
+  });
+  const items = [image("a", 100), image("b", 100)];
+  type Player = ReturnType<typeof mount>;
+
+  const load = (player: Player) => fireEvent.load(player.img()!);
+  /** The picture on screen has its whole turn. */
+  function show(player: Player, seconds = 100) {
+    load(player);
+    advance(seconds * 1000);
+  }
+
+  it("shows the card after the item that passes the time, then carries on", () => {
+    const player = mount(items, true, breaks());
+    show(player);
+    expect(player.card()).toBeNull();
+    load(player);
+
+    // Due at 180 seconds, but an item is never cut short.
+    advance(99_999);
+    expect(player.card()).toBeNull();
+    expect(player.src()).toBe("/media/b");
+    advance(1);
+
+    expect(player.card()).not.toBeNull();
+    // A break is content on screen, not idle.
+    expect(player.idle()).toBe(false);
+    expect(player.src()).toBe("/media/acme");
+    load(player);
+    advance(14_999);
+    expect(player.card()).not.toBeNull();
+    expect(player.onBreakShown).not.toHaveBeenCalled();
+    advance(1);
+
+    expect(player.card()).toBeNull();
+    expect(player.src()).toBe("/media/a");
+    expect(player.onBreakShown.mock.calls).toEqual([
+      ["acme", new Date("2026-03-01T12:03:20Z"), 15],
+    ]);
+    expect(player.onShown).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts the time between breaks from the end of the last one", () => {
+    const player = mount(items, true, breaks());
+    show(player);
+    show(player);
+    advance(15_000);
+
+    show(player);
+    expect(player.card()).toBeNull();
+    show(player);
+    expect(player.card()).not.toBeNull();
+  });
+
+  it("breaks into a single looping video only between its plays", () => {
+    const player = mount([video("v")], true, breaks());
+
+    for (let play = 1; play <= 9; play++) {
+      expect(player.card()).toBeNull();
+      advance(20_000);
+      end(player.video()!, 20);
+    }
+
+    expect(player.card()).not.toBeNull();
+    expect(player.video()).toBeNull();
+    advance(15_000);
+    expect(player.src()).toBe("/media/v");
+  });
+
+  it("stops further breaks, without restarting the item, when they are switched off", () => {
+    const player = mount(items, true, breaks());
+    show(player);
+    load(player);
+    advance(50_000);
+    const element = player.img();
+
+    player.update(items, true, null);
+    expect(player.img()).toBe(element);
+    advance(50_000);
+    expect(player.card()).toBeNull();
+    for (let turn = 0; turn < 5; turn++) show(player);
+    expect(player.card()).toBeNull();
+  });
+
+  it("ends the card when the weather goes while it is up", () => {
+    const player = mount(items, true, breaks());
+    show(player);
+    show(player);
+    load(player);
+    advance(4000);
+
+    player.update(items, true, null);
+
+    expect(player.card()).toBeNull();
+    expect(player.src()).toBe("/media/a");
+    expect(player.onBreakShown.mock.calls).toEqual([
+      ["acme", new Date("2026-03-01T12:03:20Z"), 4],
+    ]);
+    advance(15_000);
+    expect(player.onBreakShown).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the card to its time and sponsor when the plan changes under it", () => {
+    const player = mount(items, true, breaks());
+    show(player);
+    show(player);
+    load(player);
+    advance(10_000);
+
+    const changed = breaks(["bolt"]);
+    changed.weather.now.temperature = 58;
+    player.update(items, true, { ...changed, seconds: 60 });
+
+    expect(player.card()!.textContent).toContain("58°F");
+    expect(player.src()).toBe("/media/acme");
+    advance(5000);
+    expect(player.card()).toBeNull();
+    expect(player.onBreakShown.mock.calls[0][0]).toBe("acme");
+  });
+
+  it("gives sponsors their turns", () => {
+    const player = mount([image("a", 10)], true, breaks(["acme", "bolt"], 10));
+    const logos = [];
+
+    for (let round = 0; round < 3; round++) {
+      show(player, 10);
+      logos.push(player.src());
+      load(player);
+      advance(15_000);
+    }
+
+    expect(logos).toEqual(["/media/acme", "/media/bolt", "/media/acme"]);
+    expect(player.onBreakShown.mock.calls.map((call) => call[0])).toEqual([
+      "acme",
+      "bolt",
+      "acme",
+    ]);
+  });
+
+  it("remembers the time and the turn across a change of content", () => {
+    const log = newLog();
+    const both = breaks(["acme", "bolt"]);
+    const first = mount(items, true, both, log);
+    show(first);
+    first.unmount();
+
+    const second = mount([image("c", 100)], true, both, log);
+    show(second);
+    expect(second.src()).toBe("/media/acme");
+    second.unmount();
+
+    // A change that cuts the card short does not bring the next one forward.
+    const third = mount(items, true, both, log);
+    show(third);
+    expect(third.card()).toBeNull();
+    show(third);
+    expect(third.src()).toBe("/media/bolt");
+  });
+
+  it("shows the weather with no sponsor line, and records nothing, with no sponsor", () => {
+    const player = mount(items, true, breaks([]));
+    show(player);
+    show(player);
+
+    expect(player.card()!.textContent).not.toContain("Sponsored by");
+    advance(15_000);
+    expect(player.src()).toBe("/media/a");
+    expect(player.onBreakShown).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["cannot be drawn", (logo: HTMLImageElement) => fireEvent.error(logo)],
+    ["has not been drawn", () => {}],
+  ])("records nothing for a logo that %s", (_, fail) => {
+    const player = mount(items, true, breaks());
+    show(player);
+    show(player);
+
+    fail(player.img()!);
+    advance(15_000);
+
+    expect(player.card()).toBeNull();
+    expect(player.onBreakShown).not.toHaveBeenCalled();
+  });
+
+  it("does not follow an item that could not be played", () => {
+    const player = mount([image("a", 100), image("broken", 100)], true, breaks(["acme"], 101));
+    show(player);
+    advance(5000);
+
+    fireEvent.error(player.img()!);
+
+    expect(player.card()).toBeNull();
+    expect(player.src()).toBe("/media/a");
+  });
+
+  it("gives a screen with nothing to show no breaks", () => {
+    const player = mount([], true, breaks(["acme"], 1));
+
+    advance(600_000);
+
+    expect(player.card()).toBeNull();
+    expect(player.idle()).toBe(true);
   });
 });

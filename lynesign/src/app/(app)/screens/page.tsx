@@ -111,6 +111,7 @@ export default async function ScreensPage() {
     canvasName: screen.canvas?.name ?? null,
     nowPlaying: nowPlayingLabel(reported[i], names),
     lowSpace: screen.lowSpace,
+    breaksEnabled: screen.breaksEnabled,
   }));
 
   return (

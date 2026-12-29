@@ -1,26 +1,43 @@
 import { MapPin } from "lucide-react";
 
 import { requireOrg } from "@/lib/auth/context";
+import { can } from "@/lib/rbac/can";
+import { lookupPlace } from "@/lib/places";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
-import { DataTable } from "@/components/app/data-table";
 import { LocationForm } from "@/components/app/location-form";
+
+import { LocationsTable, type LocationRow } from "./locations-table";
 
 export const metadata = { title: "Locations" };
 
-interface LocationRow {
-  id: string;
-  name: string;
-  parentName: string;
-  timeZone: string;
-  screens: number;
+/** The place a location's weather is for, or why it has none. */
+function weatherOf({
+  matchedPlace,
+  city,
+  region,
+  countryCode,
+}: {
+  matchedPlace: string | null;
+  city: string | null;
+  region: string | null;
+  countryCode: string | null;
+}): string {
+  if (matchedPlace) return matchedPlace;
+  if (!city || !region) return "No weather: add a city and state";
+  // A row saved before matching, or imported, is not looked up until a screen
+  // there asks for weather.
+  const inUs = countryCode === null || countryCode === "US";
+  const match = inUs ? lookupPlace(city, region) : null;
+  return match?.label ?? `No weather: ${city}, ${region} was not found. Try a nearby city`;
 }
 
 /**
  * Locations list for the active organization. Reads through the tenant facade,
  * so every row (and its screen count) is scoped to the caller's org. Managers
  * and up get an "Add location" dialog; the plan's location ceiling is enforced
- * server-side by the create action.
+ * server-side by the create action. Roles that may update a location get an
+ * "Edit" dialog per row.
  */
 export default async function LocationsPage() {
   const ctx = await requireOrg();
@@ -39,6 +56,16 @@ export default async function LocationsPage() {
     parentName: location.parent?.name ?? "None",
     timeZone: location.timeZone,
     screens: location._count.screens,
+    weather: weatherOf(location),
+    values: {
+      id: location.id,
+      name: location.name,
+      parentId: location.parentId,
+      city: location.city,
+      region: location.region,
+      timeZone: location.timeZone,
+      locale: location.locale,
+    },
   }));
 
   const parents = locations.map((location) => ({
@@ -62,14 +89,10 @@ export default async function LocationsPage() {
           action={<LocationForm parents={parents} />}
         />
       ) : (
-        <DataTable<LocationRow>
-          columns={[
-            { key: "name", header: "Name", sortable: true },
-            { key: "parentName", header: "Parent", sortable: true },
-            { key: "timeZone", header: "Time zone", sortable: true },
-            { key: "screens", header: "Screens", sortable: true },
-          ]}
+        <LocationsTable
           rows={rows}
+          parents={parents}
+          canEdit={can(ctx.actor, "location.update")}
         />
       )}
     </div>

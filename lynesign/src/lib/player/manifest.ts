@@ -2,6 +2,9 @@
 // assets they reference. No I/O, no network, no database. The function never
 // throws: any item it cannot render is silently skipped.
 
+/** How long a signed link sent to a player stays good. */
+export const DOWNLOAD_URL_TTL_SECONDS = 3600;
+
 export interface ManifestItem {
   id: string;
   mediaAssetId: string;

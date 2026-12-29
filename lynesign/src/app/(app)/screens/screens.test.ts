@@ -2,22 +2,28 @@ import type { ReactElement } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
+import { assertCan } from "@/lib/rbac/can";
+import type { Action } from "@/lib/rbac/policy";
+import type { Role } from "@prisma/client";
 
 const ctx: {
   user: { id: string; email: string; platformRole: null };
   organizationId: string;
   role: "MANAGER";
-  actor: never;
+  actor: { kind: "user"; userId: string; role: Role };
   db: ReturnType<typeof forOrg>;
 } = {
   user: { id: "", email: "", platformRole: null },
   organizationId: "",
   role: "MANAGER",
-  actor: {} as never,
+  actor: { kind: "user", userId: "u1", role: "MANAGER" },
   db: {} as never,
 };
 vi.mock("@/lib/auth/context", () => ({
-  requireRole: async () => ctx,
+  requireRole: async (action: Action) => {
+    assertCan(ctx.actor, action);
+    return ctx;
+  },
   requireOrg: async () => ctx,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -211,6 +217,76 @@ describe("setScreenContentSource", () => {
     const res = await setScreenContentSource({ screenId: screen.id, source: "canvas" });
 
     expect("error" in res).toBe(true);
+  });
+});
+
+describe("setScreenBreaks", () => {
+  async function screenFixture(prefix: string) {
+    const org = await orgOnPlan(prefix, "GROWTH");
+    const loc = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const screen = await prisma.screen.create({
+      data: { organizationId: org.id, locationId: loc.id, name: "Wall" },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    ctx.actor = { kind: "user", userId: "u1", role: "CONTENT_MANAGER" };
+    return { org, screen };
+  }
+
+  const enabled = async (id: string) =>
+    (await prisma.screen.findUniqueOrThrow({ where: { id } })).breaksEnabled;
+
+  async function set(screenId: string, on: boolean, pageOrganizationId = ctx.organizationId) {
+    const { setScreenBreaks } = await import("@/app/(app)/screens/actions");
+    return setScreenBreaks(pageOrganizationId, screenId, on);
+  }
+
+  it("switches breaks off and on again, and records each change", async () => {
+    const { org, screen } = await screenFixture("brk");
+    expect(await enabled(screen.id)).toBe(true);
+
+    expect(await set(screen.id, false)).toEqual({});
+    expect(await enabled(screen.id)).toBe(false);
+    expect(await set(screen.id, true)).toEqual({});
+    expect(await enabled(screen.id)).toBe(true);
+
+    const entries = await prisma.auditLog.findMany({
+      where: { organizationId: org.id, action: "screen.setBreaks", targetId: screen.id },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(entries.map((e) => e.metadata)).toEqual([{ enabled: false }, { enabled: true }]);
+  });
+
+  it("refuses a viewer", async () => {
+    const { screen } = await screenFixture("brk-viewer");
+    ctx.actor = { kind: "user", userId: "u1", role: "VIEWER" };
+
+    await expect(set(screen.id, false)).rejects.toThrow(/permission/i);
+    expect(await enabled(screen.id)).toBe(true);
+  });
+
+  it("refuses another organization's screen", async () => {
+    const { screen: theirs } = await screenFixture("brk-theirs");
+    await screenFixture("brk-mine");
+
+    expect((await set(theirs.id, false)).error).toBeTruthy();
+    expect(await enabled(theirs.id)).toBe(true);
+  });
+
+  it("refuses a page drawn for another organization", async () => {
+    const { screen } = await screenFixture("brk-stale");
+
+    expect((await set(screen.id, false, "other")).error).toBeTruthy();
+    expect(await enabled(screen.id)).toBe(true);
+  });
+
+  it("refuses a screen id or a switch of the wrong type, changing nothing", async () => {
+    const { screen } = await screenFixture("brk-types");
+
+    // A dropped filter would match every screen of the organization.
+    expect((await set(undefined as unknown as string, false)).error).toBeTruthy();
+    expect((await set(screen.id, "no" as unknown as boolean)).error).toBeTruthy();
+    expect(await enabled(screen.id)).toBe(true);
   });
 });
 

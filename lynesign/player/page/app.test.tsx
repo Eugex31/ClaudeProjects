@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CanvasManifestFrame } from "../../src/lib/player/canvas-manifest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
-import type { PlayerState } from "../shared/protocol";
+import type { PlayerBreaks, PlayerState } from "../shared/protocol";
 import { App } from "./app";
 
-type Answer = { status: number; body: unknown } | "down";
+type Answer = { status: number; body: unknown } | "down" | "hung";
 
 /** What the local agent answers. A test changes it as it goes. */
 let agent: { state: Answer; pair: Answer; aired: Answer };
 let requests: { path: string; init?: RequestInit }[];
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   vi.setSystemTime(new Date("2026-03-01T12:00:00Z"));
   requests = [];
   agent = {
@@ -25,6 +25,10 @@ beforeEach(() => {
     requests.push({ path, init });
     const answer = agent[path.slice(1) as keyof typeof agent];
     if (answer === "down") throw new TypeError("Failed to fetch");
+    // Given up on as the request's own timeout would.
+    if (answer === "hung") {
+      return new Promise((_, reject) => setTimeout(() => reject(new TypeError("Timeout")), 10_000));
+    }
     const text = JSON.stringify(answer.body);
     return {
       ok: answer.status >= 200 && answer.status < 300,
@@ -347,5 +351,119 @@ describe("App", () => {
     await advance(12000);
 
     expect(view.container.querySelector("img")).not.toBeNull();
+  });
+
+  const BREAKS: PlayerBreaks = {
+    everySeconds: 15,
+    seconds: 5,
+    weather: {
+      place: "Winter Haven",
+      unit: "F",
+      now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
+      today: { high: null, low: 47 },
+      hours: [],
+      days: [],
+    },
+    sponsors: [{ id: "csponsor0000001", logoUrl: "/media/logo1" }],
+  };
+
+  const onBreaks = (contentKey: string, items: ManifestItem[]) => {
+    const answer = playlist(contentKey, items);
+    return { ...answer, body: { ...answer.body, breaks: BREAKS } };
+  };
+
+  it("shows a break, counts it as content and reports its sponsor", async () => {
+    agent.state = onBreaks("k1", [image("a")]);
+    const view = await open();
+    const img = () => view.container.querySelector("img")!;
+
+    // Two turns of 10 seconds pass the 15 between breaks.
+    for (let turn = 0; turn < 2; turn++) {
+      fireEvent.load(img());
+      await advance(10_000);
+    }
+    expect(view.getByTestId("weather-card")).toBeDefined();
+    fireEvent.load(img());
+    await advance(4000);
+    expect(
+      new Headers(posted("/state").at(-1)!.init!.headers).get("x-lynesign-showing"),
+    ).toBe("content");
+    await advance(1000);
+
+    expect(view.queryByTestId("weather-card")).toBeNull();
+    expect(reports().at(-1)).toEqual({
+      contentKey: "k1",
+      mediaAssetId: null,
+      sponsorId: "csponsor0000001",
+      startedAt: "2026-03-01T12:00:20.000Z",
+      durationSeconds: 5,
+    });
+  });
+
+  /** A web page needs no load event, so its turns pass by the clock alone. */
+  const webPage: ManifestItem = { ...image("w", "https://example.test/", 100), kind: "WEB" };
+
+  /** A second at a time, so that each turn's timer is set as the one before ends. */
+  async function pass(seconds: number) {
+    for (let i = 0; i < seconds; i++) await advance(1000);
+  }
+
+  it("drops breaks once the agent has not answered for 5 minutes, and takes them back", async () => {
+    agent.state = onBreaks("k1", [webPage]);
+    const view = await open();
+    const card = () => view.queryByTestId("weather-card");
+    const frame = () => view.container.querySelector("iframe");
+
+    // It hangs: each request is given up on after its timeout.
+    const answers = agent.state;
+    agent.state = "hung";
+    await pass(100);
+    expect(card()).not.toBeNull();
+    await pass(105);
+    expect(card()).not.toBeNull();
+
+    // The third item is on screen as the 5 minutes pass, and stays.
+    await pass(94);
+    const playing = frame();
+    expect(playing).not.toBeNull();
+    await pass(2);
+    expect(frame()).toBe(playing);
+    await pass(9);
+    expect(card()).toBeNull();
+    expect(frame()).not.toBeNull();
+
+    // The same answer as before is enough to bring them back.
+    agent.state = answers;
+    await pass(100);
+    expect(card()).not.toBeNull();
+  });
+
+  it.each<[string, Answer]>([
+    ["refuses", "down"],
+    ["answers with an error", { status: 500, body: { error: "No." } }],
+    ["answers with something else", { status: 200, body: { hello: "there" } }],
+  ])("drops breaks when the agent %s for 5 minutes", async (_, answer) => {
+    agent.state = onBreaks("k1", [webPage]);
+    const view = await open();
+
+    agent.state = answer;
+    await pass(310);
+
+    expect(view.queryByTestId("weather-card")).toBeNull();
+    expect(view.container.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("keeps the time since the last break when the content changes", async () => {
+    agent.state = onBreaks("k1", [image("a")]);
+    const view = await open();
+    fireEvent.load(view.container.querySelector("img")!);
+    await advance(10_000);
+
+    agent.state = onBreaks("k2", [image("b")]);
+    await advance(2000);
+    fireEvent.load(view.container.querySelector("img")!);
+    await advance(10_000);
+
+    expect(view.getByTestId("weather-card")).toBeDefined();
   });
 });

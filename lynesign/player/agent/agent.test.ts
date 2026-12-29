@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { BreakPlan } from "../../src/lib/breaks/types";
 import type { CanvasManifest } from "../../src/lib/player/canvas-manifest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import { playbackBatchSchema, type PlaybackEventInput } from "../../src/lib/validation/analytics";
@@ -1325,5 +1326,305 @@ describe("reporting", () => {
 
     expect(server.heartbeats).toEqual([]);
     expect(await readdir(dir)).toEqual([]);
+  });
+});
+
+describe("breaks", () => {
+  const LOGO = "0f8fad5bd9cb469fa165";
+  const OTHER_LOGO = "7c9e6679742540de944b";
+  const ACME = "csponsor0000001";
+  const BOLT = "csponsor0000002";
+
+  const sponsorOf = (id: string, mediaId: string, sig = 1) => ({
+    id,
+    name: "Acme Coffee",
+    logo: { mediaId, url: `http://files.test/${mediaId}?sig=${sig}` },
+  });
+
+  const hour = (at: string, temperature: number) => ({
+    at,
+    date: at.slice(0, 10),
+    label: `${Number(at.slice(11, 13))}`,
+    temperature,
+    condition: "Mostly Cloudy",
+    icon: "cloud" as const,
+  });
+
+  function plan(sponsors = [sponsorOf(ACME, LOGO)]): BreakPlan {
+    return {
+      everySeconds: 180,
+      seconds: 15,
+      card: {
+        place: "Winter Haven",
+        unit: "F",
+        fetchedAt: "2026-12-26T11:50:00.000Z",
+        hours: [
+          hour("2026-12-26T12:00:00+00:00", 57),
+          hour("2026-12-26T13:00:00+00:00", 58),
+          hour("2026-12-26T14:00:00+00:00", 60),
+          hour("2026-12-26T15:00:00+00:00", 61),
+        ],
+        days: [{ date: "2026-12-26", label: "Sat", high: null, low: 47, icon: "cloud" }],
+      },
+      sponsors,
+    };
+  }
+
+  const withBreaks = (breaks: unknown, items = [image(IMG1)]) => playing(items, { breaks });
+
+  /** A sync answer as the server sends it, which says what time it is there. */
+  const answered = (response: SyncResponse, time = "2026-12-26T12:05:00.000Z") => async () =>
+    Response.json(response, { headers: { date: new Date(time).toUTCString() } });
+
+  const breaksOf = (agent: Agent) => ready(agent).breaks;
+  const sponsorIds = (agent: Agent) => breaksOf(agent)?.sponsors.map((s) => s.id);
+
+  /** Paired, playing one picture, with breaks and the logo on the card. */
+  async function onBreaks(breaks = plan()) {
+    const parts = await startPaired();
+    parts.server.sync = answered(withBreaks(breaks));
+    await syncUntil(parts.agent, local(IMG1));
+    await vi.waitFor(() =>
+      expect(sponsorIds(parts.agent)).toEqual(breaks.sponsors.map((s) => s.id)),
+    );
+    return parts;
+  }
+
+  it("gives the page the weather now, and each logo from the card", async () => {
+    const { agent } = await onBreaks();
+
+    expect(breaksOf(agent)).toEqual({
+      everySeconds: 180,
+      seconds: 15,
+      weather: expect.objectContaining({
+        place: "Winter Haven",
+        now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
+        today: { high: null, low: 47 },
+      }),
+      sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}` }],
+    });
+  });
+
+  it("never changes the contentKey", async () => {
+    const { agent, server } = await startPaired();
+    server.sync = answered(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+    const { contentKey } = ready(agent);
+
+    for (const breaks of [plan(), plan([]), null]) {
+      server.sync = answered(withBreaks(breaks));
+      await agent.syncOnce();
+      expect(ready(agent).contentKey).toBe(contentKey);
+    }
+  });
+
+  it("follows the server's time, carried forward on the monotonic clock", async () => {
+    const { agent, server } = await startPaired();
+    // The Pi's own clock says 12:00.
+    server.sync = answered(withBreaks(plan()), "2026-12-26T13:05:00.000Z");
+    await syncUntil(agent, local(IMG1));
+    expect(breaksOf(agent)?.weather.now.temperature).toBe(58);
+
+    server.uptime = 3_600_000;
+    expect(breaksOf(agent)?.weather.now.temperature).toBe(60);
+  });
+
+  it("has no breaks once the weather is over 3 hours old and the server is gone", async () => {
+    const { agent, server } = await onBreaks();
+    server.goOffline();
+    await agent.syncOnce();
+
+    // Fetched at 11:50, and the server said 12:05 at uptime 0.
+    server.uptime = 165 * 60_000;
+    expect(breaksOf(agent)).not.toBeNull();
+    server.uptime += 1000;
+    expect(breaksOf(agent)).toBeNull();
+    expect(urls(agent.state())).toEqual(local(IMG1));
+  });
+
+  it("has no breaks after a restart until a sync succeeds", async () => {
+    const { server, start, store } = await onBreaks();
+    await vi.waitFor(async () => expect(await store.readJson("content.json")).not.toBeNull());
+    await quiet();
+
+    const restarted = start().agent;
+    await restarted.load();
+    expect(breaksOf(restarted)).toBeNull();
+
+    server.sync = async () => {
+      throw new TypeError("fetch failed");
+    };
+    server.heartbeat = async () =>
+      Response.json({ ok: true }, { headers: { date: "Sat, 26 Dec 2026 12:05:00 GMT" } });
+    await restarted.syncOnce();
+    await restarted.heartbeatOnce();
+    expect(breaksOf(restarted)).toBeNull();
+
+    server.sync = answered(withBreaks(plan()));
+    await restarted.syncOnce();
+    await vi.waitFor(() => expect(sponsorIds(restarted)).toEqual([ACME]));
+  });
+
+  it("shows a sponsor only once its logo is on the card", async () => {
+    const { agent, server } = await startPaired();
+    const download = gate();
+    server.file = async (url) => {
+      if (url.pathname.includes(LOGO)) await download.opened;
+      return file();
+    };
+    server.sync = answered(withBreaks(plan()));
+    await agent.syncOnce();
+    await quiet();
+    expect(sponsorIds(agent)).toEqual([]);
+
+    download.open();
+    await vi.waitFor(() => expect(sponsorIds(agent)).toEqual([ACME]));
+  });
+
+  it("leaves out a sponsor whose logo is refused, and asks again on the next sync", async () => {
+    const { agent, server } = await startPaired();
+    server.file = async (url) =>
+      url.pathname.includes(LOGO) ? new Response("<Error/>", { status: 403 }) : file();
+    server.sync = answered(
+      withBreaks(plan([sponsorOf(ACME, LOGO), sponsorOf(BOLT, OTHER_LOGO)])),
+    );
+    await syncUntil(agent, local(IMG1));
+    await vi.waitFor(() => expect(sponsorIds(agent)).toEqual([BOLT]));
+
+    server.file = async () => file();
+    await vi.waitFor(async () => {
+      await agent.syncOnce();
+      expect(sponsorIds(agent)).toEqual([ACME, BOLT]);
+    });
+  });
+
+  it("keeps a logo on the card while its sponsor is in the plan", async () => {
+    const { agent, server } = await onBreaks();
+
+    server.sync = answered(withBreaks(plan(), [image(IMG2)]));
+    await syncUntil(agent, local(IMG2));
+    await vi.waitFor(async () => expect(await mediaFiles()).not.toContain(IMG1));
+    expect(await mediaFiles()).toContain(LOGO);
+    expect(sponsorIds(agent)).toEqual([ACME]);
+
+    server.sync = answered(withBreaks(plan([]), [image(IMG2)]));
+    await agent.syncOnce();
+    await vi.waitFor(async () => expect(await mediaFiles()).toEqual([IMG2, `${IMG2}.json`]));
+  });
+
+  it("does not list a sponsor that comes back until its logo is downloaded again", async () => {
+    const { agent, server } = await onBreaks();
+    server.sync = answered(withBreaks(plan([])));
+    await agent.syncOnce();
+    await vi.waitFor(async () => expect(await mediaFiles()).not.toContain(LOGO));
+
+    const download = gate();
+    server.file = async () => {
+      await download.opened;
+      return file();
+    };
+    server.sync = answered(withBreaks(plan()));
+    await agent.syncOnce();
+    expect(sponsorIds(agent)).toEqual([]);
+
+    download.open();
+    await vi.waitFor(() => expect(sponsorIds(agent)).toEqual([ACME]));
+  });
+
+  const broken: [string, unknown][] = [
+    ["missing", undefined],
+    ["a word", "yes"],
+    ["empty", {}],
+    ["with no time between breaks", { ...plan(), everySeconds: 0 }],
+    ["with no end to a break", { ...plan(), seconds: 1e9 }],
+    ["with no card", { ...plan(), card: null }],
+    ["with an unreadable fetch time", { ...plan(), card: { ...plan().card, fetchedAt: "soon" } }],
+    ["with an hour that is nothing", { ...plan(), card: { ...plan().card, hours: [null] } }],
+    ["with a day that is nothing", { ...plan(), card: { ...plan().card, days: [null] } }],
+    ["with sponsors that are no list", { ...plan(), sponsors: {} }],
+    ["with a logo id that is a path", plan([sponsorOf(ACME, "../x")])],
+    ["with a sponsor id the server would reject", plan([sponsorOf("nine", LOGO)])],
+  ];
+  it.each(broken)("takes the content and no breaks when they are %s", async (_, breaks) => {
+    const { agent, server } = await startPaired();
+    server.sync = answered(withBreaks(breaks));
+    await syncUntil(agent, local(IMG1));
+    await quiet();
+
+    expect(breaksOf(agent)).toBeNull();
+    expect(ready(agent).online).toBe(true);
+    expect(server.files).toEqual([`${IMG1}?sig=1`]);
+  });
+
+  it("has no breaks on a canvas or an idle screen", async () => {
+    const { agent, server } = await startPaired();
+    server.sync = answered({ ...canvasOf(), breaks: plan() });
+    await agent.syncOnce();
+    await vi.waitFor(() => expect(ready(agent).content.kind).toBe("canvas"));
+    expect(breaksOf(agent)).toBeNull();
+
+    server.sync = answered({ ...nothing, breaks: plan() });
+    await agent.syncOnce();
+    await vi.waitFor(() => expect(ready(agent).content.kind).toBe("idle"));
+    expect(breaksOf(agent)).toBeNull();
+  });
+
+  const aired = (sponsorId: string, contentKey: string) => ({
+    contentKey,
+    mediaAssetId: null,
+    sponsorId,
+    startedAt: "2026-12-26T11:55:00.000Z",
+    durationSeconds: 15,
+  });
+
+  it("queues a break shown with a sponsor, timed by the server's clock", async () => {
+    const { agent, server } = await onBreaks();
+
+    // Fifteen seconds on screen, over at 20 s, sent at 100 s when the server says 12:05.
+    server.uptime = 20_000;
+    await agent.aired(aired(ACME, ready(agent).contentKey));
+    server.uptime = 100_000;
+    server.heartbeat = async () =>
+      Response.json({ ok: true }, { headers: { date: "Sat, 26 Dec 2026 12:05:00 GMT" } });
+    await agent.heartbeatOnce();
+
+    await vi.waitFor(() => expect(server.batches).toHaveLength(1));
+    expect(server.batches[0]).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        screenId: SCREEN,
+        source: "break",
+        sponsorId: ACME,
+        airedAt: "2026-12-26T12:03:25.000Z",
+        durationSeconds: 15,
+      },
+    ]);
+    expect(playbackBatchSchema.safeParse({ events: server.batches[0] }).success).toBe(true);
+  });
+
+  it("takes a sponsor of the current or last plan, and no other", async () => {
+    const { agent, server, queue } = await onBreaks();
+    const { contentKey } = ready(agent);
+    const add = vi.spyOn(queue, "add");
+
+    // Switched off while the card was up, and still off a sync later.
+    server.sync = answered(withBreaks(null));
+    await agent.syncOnce();
+    await agent.syncOnce();
+    await agent.aired(aired(ACME, contentKey));
+    expect(add).toHaveBeenCalledTimes(1);
+
+    server.sync = answered(withBreaks(plan([sponsorOf(BOLT, OTHER_LOGO)])));
+    await agent.syncOnce();
+    await agent.aired(aired(ACME, contentKey));
+    await agent.aired(aired(BOLT, contentKey));
+    expect(add).toHaveBeenCalledTimes(3);
+
+    await agent.aired(aired("csponsor0000009", contentKey));
+    await agent.aired({ ...aired(BOLT, contentKey), startedAt: "yesterday" });
+    await agent.aired({ ...aired(BOLT, contentKey), durationSeconds: -1 });
+    await agent.syncOnce();
+    await agent.aired(aired(ACME, contentKey));
+    expect(add).toHaveBeenCalledTimes(3);
   });
 });

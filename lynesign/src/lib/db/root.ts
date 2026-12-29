@@ -76,9 +76,15 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    `VerificationToken` and `PlatformInvitation` rows, platform audit entries, the
  *    end of a removed person's visits and the customer invitations they sent;
  *    every export calls `requirePlatform()` first.
+ *  - `src/lib/platform/sponsors.ts` -- the global `Sponsor` and `BreakSettings`
+ *    tables and their platform audit entries. `breakSettings()` and
+ *    `activeSponsors()` are read for a screen and check nothing; every other
+ *    export calls `requirePlatform()` first.
  *  - `src/lib/audit/index.ts` -- the unscoped fallback path for audit rows that
  *    have no organization (platform-level events).
  *  - `src/lib/email/index.ts` -- `OutboundEmail` is a global, non-tenant queue.
+ *  - `src/lib/weather/cache.ts` -- `WeatherForecast` is a global table, one row
+ *    per place; the `Location` it saves a match to goes through `forOrg`.
  *  - `src/lib/slug.ts` -- uniqueness check across all `Organization` rows.
  *  - `src/lib/player/device-auth.ts`, `src/app/api/player/**` -- device-token
  *    authentication: the caller is a screen, not a user, so there is no org

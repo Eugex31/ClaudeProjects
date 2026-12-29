@@ -2,6 +2,8 @@ import { prisma } from "@/lib/db/root";
 import { logger } from "@/lib/logging";
 
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+/** Sponsor counts are kept longer, to compare with the same time a year before. */
+const SPONSOR_PLAY_RETENTION_MS = 400 * 24 * 60 * 60 * 1000;
 
 /**
  * Primary keys deleted per batch. Exported so a test can drive the batching
@@ -26,7 +28,8 @@ const MAX_BATCHES_PER_TICK = 20;
  * pass selects up to `batchSize` keys older than the cutoff and deletes exactly
  * those rows. It stops when a pass finds fewer than `batchSize` rows or after
  * `MAX_BATCHES_PER_TICK` passes, and the next scheduled run continues from
- * there. Returns the total deleted; logs only when that is greater than zero.
+ * there. `SponsorPlay` rows older than 400 days go the same way. Returns the
+ * total deleted of both; logs only when that is greater than zero.
  */
 export async function prunePlaybackEvents(
   now: Date = new Date(),
@@ -57,9 +60,34 @@ export async function prunePlaybackEvents(
     }
   }
 
-  if (totalDeleted > 0) {
-    logger.info({ pruned: totalDeleted }, "pruned playback events");
+  const playCutoff = new Date(now.getTime() - SPONSOR_PLAY_RETENTION_MS);
+  let playsDeleted = 0;
+  for (let pass = 0; pass < MAX_BATCHES_PER_TICK; pass += 1) {
+    const stale = await prisma.sponsorPlay.findMany({
+      where: { airedAt: { lt: playCutoff } },
+      select: { id: true },
+      take: batchSize,
+    });
+    if (stale.length === 0) {
+      break;
+    }
+
+    const deleted = await prisma.sponsorPlay.deleteMany({
+      where: { id: { in: stale.map((r) => r.id) } },
+    });
+    playsDeleted += deleted.count;
+
+    if (stale.length < batchSize) {
+      break;
+    }
   }
 
-  return { pruned: totalDeleted };
+  if (totalDeleted > 0 || playsDeleted > 0) {
+    logger.info(
+      { pruned: totalDeleted, sponsorPlays: playsDeleted },
+      "pruned playback events",
+    );
+  }
+
+  return { pruned: totalDeleted + playsDeleted };
 }

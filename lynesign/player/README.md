@@ -82,6 +82,16 @@ shape (from 4:3 to 21:9 on a 16:9 TV) are stretched to cover the whole screen, s
 cut off. Portrait, square and banner shapes are shown whole, with black bars. A canvas keeps
 the fit set on each of its frames.
 
+## Weather breaks
+
+Between the items of a playlist the screen can show the local weather, with a sponsor's logo.
+The server decides how often and for how long. A break never cuts an item short, and canvases
+and empty screens get none.
+
+- Without internet the weather stays until it is 3 hours old, then breaks stop.
+- After a restart there are no breaks until the player has reached the server again.
+- To switch them off for one screen, use **Screens** in the dashboard.
+
 ## Video and time zones
 
 - **Video:** H.264 MP4 at 1080p is the safe choice on both the Pi 4 and the Pi 5. The player
@@ -97,6 +107,9 @@ the fit set on each of its frames.
 
 Build, copy and install again, then reboot. The pairing, the media and the unsent play
 records are in `/var/lib/lynesign-player`, which the script never deletes.
+
+Weather breaks need this once on every Pi installed before them. A screen on the old player
+keeps playing its content, with no breaks.
 
 ## Test against a computer on your network
 

@@ -2,8 +2,11 @@
 
 import * as React from "react";
 import type { ScreenStatus } from "@prisma/client";
+import { toast } from "sonner";
 
+import { setScreenBreaks } from "@/app/(app)/screens/actions";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
+import { usePageOrganizationId } from "@/components/app/page-organization";
 import { StatusDot } from "@/components/app/status-dot";
 import { Button } from "@/components/ui/button";
 import { ScreenContentSourceDialog } from "@/components/app/screens/screen-content-source-dialog";
@@ -22,6 +25,7 @@ export interface ScreenTableRow {
   /** Label of what the player last reported, or null if it never has. */
   nowPlaying: string | null;
   lowSpace: boolean;
+  breaksEnabled: boolean;
 }
 
 interface NamedRow {
@@ -111,6 +115,34 @@ function PreviewAction({ row }: { row: ScreenTableRow }) {
 }
 
 /**
+ * "On" or "Off", pressed to switch a screen's breaks. The action revalidates the
+ * page, which brings the new state back.
+ */
+function BreaksAction({ row }: { row: ScreenTableRow }) {
+  const organizationId = usePageOrganizationId();
+  const [pending, startTransition] = React.useTransition();
+
+  function onClick() {
+    startTransition(async () => {
+      const result = await setScreenBreaks(organizationId, row.id, !row.breaksEnabled);
+      if (result?.error) toast.error(result.error);
+    });
+  }
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      aria-label={`Turn breaks ${row.breaksEnabled ? "off" : "on"} for ${row.name}`}
+      onClick={onClick}
+    >
+      {row.breaksEnabled ? "On" : "Off"}
+    </Button>
+  );
+}
+
+/**
  * Client wrapper for the screens list. The status and content-source columns'
  * `render` are functions, and a Server Component cannot hand a function across
  * the boundary to the `"use client"` {@link DataTable} -- in a production build
@@ -149,6 +181,12 @@ export function ScreensTable({
           ) : null}
         </>
       ),
+    },
+    {
+      key: "breaks",
+      header: "Breaks",
+      render: (row) =>
+        canUpdate ? <BreaksAction row={row} /> : row.breaksEnabled ? "On" : "Off",
     },
     { key: "lastSeen", header: "Last seen" },
     {

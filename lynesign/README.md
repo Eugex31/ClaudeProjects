@@ -97,6 +97,20 @@ row-level security, so this is load-bearing for tenant isolation, not a formalit
 `AUTH_URL` must be the public `https://` origin. In production `db:seed` refuses to create
 the platform Owner unless `SEED_SUPERADMIN_PASSWORD` is set.
 
+### Upgrading to the release with screen breaks
+
+Between the items of a playlist, screens can now show a full-screen break with the local
+weather and a sponsor's logo (see [`docs/architecture.md`](docs/architecture.md#screen-breaks)).
+
+- Apply the migrations `prisma/migrations/20261228*` with `npx prisma migrate deploy`.
+- Set `WEATHER_USER_AGENT` in `.env`: the name the server gives the US National Weather
+  Service. Never put a person's email address in it.
+- An Owner or Manager sets how often breaks happen and adds sponsors on **Breaks** in the admin
+  area. Customers switch breaks off per screen on **Screens**. They are on by default.
+- A screen gets weather once its location has a US city and state.
+- **Each Raspberry Pi needs the updated player installed once** (see
+  [`player/README.md`](player/README.md#update)). Until then it plays its content with no breaks.
+
 ### Upgrading to the release with admin roles
 
 The single super admin flag is now one of three admin roles: Owner, Manager and Support

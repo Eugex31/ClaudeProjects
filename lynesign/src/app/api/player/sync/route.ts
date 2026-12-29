@@ -1,19 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getAccessState } from "@/lib/access";
+import { breakPlanFor } from "@/lib/breaks/plan";
 import { prisma } from "@/lib/db/root";
 import {
   resolveScreenPlayback,
   type ResolvedPlayback,
 } from "@/lib/player/resolve-screen-playback";
 import { authenticateDevice } from "@/lib/player/device-auth";
-import { assembleManifest } from "@/lib/player/manifest";
+import { assembleManifest, DOWNLOAD_URL_TTL_SECONDS } from "@/lib/player/manifest";
 import { storage } from "@/lib/storage";
 import { can, type Actor } from "@/lib/rbac/can";
 import { ForbiddenError, toProblem } from "@/lib/errors";
 import { withRequestId } from "@/lib/logging";
-
-const DOWNLOAD_URL_TTL_SECONDS = 3600;
 
 /**
  * `GET /api/player/sync` -- a paired player pulls what it should be showing.
@@ -43,6 +42,10 @@ const DOWNLOAD_URL_TTL_SECONDS = 3600;
  * playlist is resolved, the assembled manifest: the playlist's enabled items in
  * position order, each resolved to a ready, non-archived asset with a freshly
  * signed download URL.
+ *
+ * `breaks` is what to show between the items of that playlist, and null for every
+ * other answer: a canvas, nothing to show, breaks switched off or no weather.
+ * Working it out never fails the sync.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -80,6 +83,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           schedule: null,
           playlist: null,
           canvas: resolved.canvas,
+          breaks: null,
         });
       }
 
@@ -121,6 +125,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           schedule: null,
           playlist: null,
           canvas: null,
+          breaks: null,
         });
       }
 
@@ -142,6 +147,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           schedule: schedulePayload,
           playlist: null,
           canvas: null,
+          breaks: null,
         });
       }
 
@@ -218,6 +224,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           items: manifestItems,
         },
         canvas: null,
+        breaks: manifestItems.length > 0 ? await breakPlanFor(screen, now) : null,
       });
     } catch (err) {
       const problem = toProblem(err);

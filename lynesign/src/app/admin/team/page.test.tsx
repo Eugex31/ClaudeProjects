@@ -87,6 +87,7 @@ describe("the admin navigation", () => {
     expect(await links()).toEqual([
       { name: "Organizations", current: false },
       { name: "Team", current: true },
+      { name: "Breaks", current: false },
     ]);
   });
 
@@ -96,13 +97,17 @@ describe("the admin navigation", () => {
     expect(await links()).toEqual([
       { name: "Organizations", current: true },
       { name: "Team", current: false },
+      { name: "Breaks", current: false },
     ]);
   });
 
-  it.each(["MANAGER", "SUPPORT"] as const)("shows %s no Team", async (role) => {
+  it.each([
+    ["MANAGER", ["Organizations", "Breaks"]],
+    ["SUPPORT", ["Organizations"]],
+  ] as const)("shows %s no Team", async (role, names) => {
     platformRole = role;
     pathname = "/admin";
 
-    expect(await links()).toEqual([{ name: "Organizations", current: true }]);
+    expect((await links()).map((link) => link.name)).toEqual(names);
   });
 });
