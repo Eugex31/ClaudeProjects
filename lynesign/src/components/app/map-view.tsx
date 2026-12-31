@@ -3,7 +3,7 @@
 import * as React from "react";
 import { MapPin } from "lucide-react";
 
-import { LocationMap, type Selection } from "@/app/admin/map/location-map";
+import { LocationMap, type Selection } from "@/components/app/location-map";
 import { Input } from "@/components/ui/input";
 import { toneOf, TONES, type MapLocation } from "@/lib/map/types";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ export function MapView({ locations }: { locations: MapLocation[] }) {
   const shown = React.useMemo(
     () =>
       locations.filter((location) =>
-        [location.name, location.customer, location.address].some((text) =>
+        [location.name, location.customer ?? "", location.address].some((text) =>
           text.toLowerCase().includes(wanted),
         ),
       ),
@@ -58,7 +58,11 @@ export function MapView({ locations }: { locations: MapLocation[] }) {
           <Input
             type="search"
             aria-label="Search locations"
-            placeholder="Search name, customer, address or ZIP"
+            placeholder={
+              locations.some((location) => location.customer)
+                ? "Search name, customer, address or ZIP"
+                : "Search name, address or ZIP"
+            }
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -85,7 +89,9 @@ export function MapView({ locations }: { locations: MapLocation[] }) {
                     />
                     <span className="min-w-0">
                       <span className="block font-semibold">{location.name}</span>
-                      <span className="block text-body">{location.customer}</span>
+                      {location.customer ? (
+                        <span className="block text-body">{location.customer}</span>
+                      ) : null}
                       {location.address ? (
                         <span className="block text-body">{location.address}</span>
                       ) : null}

@@ -19,12 +19,15 @@ export interface NavItem {
   label: string;
   icon: string;
   action?: Action;
+  /** The section this one is part of: it is listed after it, set in. */
+  under?: string;
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
   { href: "/screens", label: "Screens", icon: "screens", action: "screen.view" },
   { href: "/locations", label: "Locations", icon: "locations", action: "location.view" },
+  { href: "/locations/map", label: "Map", icon: "map", action: "location.view", under: "/locations" },
   { href: "/media", label: "Media", icon: "media", action: "media.view" },
   { href: "/playlists", label: "Playlists", icon: "playlists", action: "playlist.view" },
   { href: "/canvas", label: "Canvas", icon: "canvas", action: "canvas.view" },

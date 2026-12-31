@@ -8,7 +8,8 @@ export type MapTone = "all" | "most" | "some" | "none" | "empty";
 export interface MapLocation {
   id: string;
   name: string;
-  customer: string;
+  /** Only on the Admin's map; an organization's own leaves it out. */
+  customer?: string;
   /** "5716 Fondren Rd, Houston, TX 77036", with what is known of it. */
   address: string;
   latitude: number | null;

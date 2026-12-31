@@ -32,7 +32,10 @@ Online for screens that had not reported in days.
 A screen is shown Online only if it reported within three poll intervals, on
 every page, whether or not the background worker runs.
 
-## Admin map (`/admin/map`)
+## Admin map (`/admin/locations/map`)
+
+Listed under Admin, Locations (`/admin/locations`): a table of every
+organization's locations with address and screens online and offline.
 
 - For anyone who may view devices. All customers.
 - One pin per location. Green: all its screens online. Light green: more than
@@ -43,6 +46,12 @@ every page, whether or not the background worker runs.
 - Locations without a position are listed and marked "Not on the map".
 - Tiles: OpenFreeMap. Drawing: MapLibre GL.
 
+## Organization map (`/locations/map`)
+
+Added on 2026-12-31 at Eugenio's request. Every member of an organization that is
+not blocked sees the same map with only their own locations. It is listed under
+Locations in the menu.
+
 ## Left out
 
-License status, export and hide buttons. A customer's own map.
+License status, export and hide buttons.

@@ -1,6 +1,6 @@
 import { listMapLocations } from "@/lib/platform/map";
+import { MapView } from "@/components/app/map-view";
 import { PageHeader } from "@/components/app/page-header";
-import { MapView } from "@/app/admin/map/map-view";
 
 export const metadata = { title: "Map" };
 

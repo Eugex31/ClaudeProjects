@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   ListVideo,
+  Map as MapIcon,
   MapPin,
   Megaphone,
   MonitorPlay,
@@ -28,6 +29,7 @@ const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   screens: MonitorPlay,
   locations: MapPin,
+  map: MapIcon,
   media: Images,
   playlists: ListVideo,
   canvas: LayoutGrid,
@@ -80,6 +82,7 @@ export function NavSidebar({ items, onNavigate, className }: NavSidebarProps) {
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-btn px-3 py-2 text-sm font-medium transition-colors",
+              item.under && "ml-7",
               active
                 ? "bg-navy text-white"
                 : "text-body hover:bg-canvas hover:text-ink",

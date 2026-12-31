@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MapView } from "@/app/admin/map/map-view";
+import { MapView } from "@/components/app/map-view";
 import type { MapLocation } from "@/lib/map/types";
 
 // The map itself needs a browser's graphics, so it is stood in for.
-vi.mock("@/app/admin/map/location-map", () => ({
+vi.mock("@/components/app/location-map", () => ({
   LocationMap: (props: { locations: MapLocation[]; selection: { id: string } | null }) => (
     <div data-testid="map">
       {props.locations.map((l) => l.id).join(",")}|{props.selection?.id ?? "none"}

@@ -117,7 +117,7 @@ export function AppShell({ nav, orgs, activeOrgId, user, banner, children }: App
                     <Logo />
                   </SheetTitle>
                 </SheetHeader>
-                <div className="px-3 pb-4">
+                <div className="min-h-0 overflow-y-auto px-3 pb-4">
                   <NavSidebar items={nav} onNavigate={() => setDrawerOpen(false)} />
                 </div>
               </SheetContent>

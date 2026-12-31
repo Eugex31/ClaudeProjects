@@ -21,7 +21,7 @@ function details(location: MapLocation): HTMLElement {
     box.append(element);
   };
   line(location.name, true);
-  line(location.customer);
+  if (location.customer) line(location.customer);
   if (location.address) line(location.address);
   if (location.screens.length === 0) line("No player");
   for (const screen of location.screens) {

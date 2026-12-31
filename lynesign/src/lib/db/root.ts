@@ -92,7 +92,8 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    sent to each `Device`, and their platform audit entries; every export calls
  *    `requirePlatform()` first.
  *  - `src/lib/platform/map.ts` -- every customer's locations and screens, read
- *    only, for the Admin map; it calls `requirePlatform()` first.
+ *    only, for the Admin's Locations and Map pages; it calls `requirePlatform()`
+ *    first.
  *  - `src/lib/places/backfill.ts` -- the list of organizations, for a one time
  *    update of their locations, which goes through `forOrg`.
  *  - `src/lib/platform/tvs.ts` -- the global `Tv` table and its platform audit
