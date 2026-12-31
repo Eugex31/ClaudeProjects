@@ -4,6 +4,7 @@ import { requirePlatform } from "@/lib/auth/context";
 import { listDevices, listLicenseCodes, listTargets } from "@/lib/platform/devices";
 import { platformCan } from "@/lib/platform/permissions";
 import { DEVICE_STATES } from "@/lib/validation/devices";
+import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
 import { StatTile } from "@/components/app/stat-tile";
 import {
@@ -91,6 +92,7 @@ export default async function AdminDevicesPage({
           created: format(createdAt, "d MMM yyyy"),
         }))}
       />
+      <AutoRefresh />
     </div>
   );
 }

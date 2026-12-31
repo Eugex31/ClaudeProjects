@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
   },
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 const pi: DeviceDetail = {

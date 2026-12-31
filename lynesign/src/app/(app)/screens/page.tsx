@@ -5,6 +5,7 @@ import { requireOrg } from "@/lib/auth/context";
 import { can } from "@/lib/rbac/can";
 import { nowPlayingLabel } from "@/lib/player/now-playing";
 import { nowPlayingSchema, type NowPlaying } from "@/lib/validation/heartbeat";
+import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { ScreenForm } from "@/components/app/screen-form";
@@ -153,6 +154,7 @@ export default async function ScreensPage() {
           canUpdate={canUpdateScreen}
         />
       )}
+      <AutoRefresh />
     </div>
   );
 }

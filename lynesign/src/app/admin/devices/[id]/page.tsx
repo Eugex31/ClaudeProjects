@@ -10,6 +10,7 @@ import { platformCan } from "@/lib/platform/permissions";
 import { listReleases } from "@/lib/platform/releases";
 import { COMMAND_LABELS } from "@/lib/validation/devices";
 import { Heading } from "@/components/app/heading";
+import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
 import {
   Table,
@@ -283,6 +284,7 @@ export default async function AdminDevicePage({ params }: { params: Promise<{ id
           </Table>
         )}
       </Section>
+      <AutoRefresh />
     </div>
   );
 }
