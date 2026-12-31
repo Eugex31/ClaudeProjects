@@ -31,7 +31,7 @@ import { screenSchema } from "@/lib/validation/screens";
 
 const NO_SCREEN = "That screen no longer exists.";
 const NO_LOCATION = "That location no longer exists.";
-const SET_TIME_ZONE = "Set the location's time zone first.";
+const SET_TIME_ZONE = "Edit the location first, to give it a ZIP code or time zone.";
 const NOT_CANCELLABLE = "That license code can no longer be cancelled.";
 const NO_DEVICE = "That Pi no longer exists or is retired.";
 

@@ -45,6 +45,8 @@ const endedTrialOrg = () =>
 function locationForm() {
   const form = new FormData();
   form.set("name", "Lobby");
+  form.set("region", "outside");
+  form.set("timeZone", "Europe/London");
   return form;
 }
 

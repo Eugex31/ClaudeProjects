@@ -44,7 +44,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const UTC_MESSAGE = "Set the location's time zone first.";
+const UTC_MESSAGE = "Edit the location first, to give it a ZIP code or time zone.";
 
 /** A customer with one location. With no subscription it is on the trial plan. */
 async function customer(timeZone = "America/New_York") {

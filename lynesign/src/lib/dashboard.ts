@@ -1,13 +1,13 @@
-import type { ScreenStatus } from "@prisma/client";
-
 import { supportActorIds } from "@/lib/audit";
 import { withOrgTransaction } from "@/lib/db/tenant";
 import { getUsageSummary } from "@/lib/plan-limits";
+import { isScreenOnline } from "@/lib/screens/status";
 
 // Re-exported so existing `@/lib/dashboard` importers keep working. The
 // implementation now lives in a database-free module that client components can
 // import safely.
 export { formatBytes } from "@/lib/format";
+export { isScreenOnline };
 
 /**
  * Aggregated landing-page data for one organization. Every org-scoped read runs
@@ -39,23 +39,6 @@ export interface RecentActivityItem {
   /** Done by a platform admin who is not a member of this organization. */
   bySupport: boolean;
   createdAt: Date;
-}
-
-interface DerivableScreen {
-  status: ScreenStatus;
-  lastSeenAt: Date | null;
-  pollIntervalSeconds: number;
-}
-
-/**
- * A screen is ONLINE only when its stored status says so AND it has reported in
- * within three poll intervals. A stale `ONLINE` row is treated as offline.
- */
-export function isScreenOnline(screen: DerivableScreen, nowMs: number): boolean {
-  if (screen.status !== "ONLINE") return false;
-  if (!screen.lastSeenAt) return false;
-  const staleAfterMs = screen.pollIntervalSeconds * 3 * 1000;
-  return nowMs - screen.lastSeenAt.getTime() <= staleAfterMs;
 }
 
 export async function getDashboardData(organizationId: string): Promise<DashboardData> {

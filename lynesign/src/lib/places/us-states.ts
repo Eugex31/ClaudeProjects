@@ -53,3 +53,12 @@ export const US_STATES: { code: string; name: string }[] = [
   { code: "WI", name: "Wisconsin" },
   { code: "WY", name: "Wyoming" },
 ];
+
+/** What the location form sends as the state of a location that has none. */
+export const OUTSIDE_US = "outside";
+
+/** Whether `code` is one of the codes above, in any case. */
+export function isUsState(code: string | null | undefined): boolean {
+  const upper = code?.trim().toUpperCase();
+  return US_STATES.some((state) => state.code === upper);
+}

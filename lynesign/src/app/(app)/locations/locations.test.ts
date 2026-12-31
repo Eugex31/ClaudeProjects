@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 import { assertCan } from "@/lib/rbac/can";
@@ -27,6 +27,11 @@ vi.mock("@/lib/auth/context", () => ({
   requireOrg: async () => ctx,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const geocode = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/places/census-geocoder", () => ({ geocodeStreet: geocode }));
+beforeEach(() => {
+  geocode.mockReset().mockResolvedValue(null);
+});
 
 describe("createLocation", () => {
   it("creates a location scoped to the active org", async () => {
@@ -37,6 +42,8 @@ describe("createLocation", () => {
     const { createLocation } = await import("@/app/(app)/locations/actions");
     const fd = new FormData();
     fd.set("name", "Downtown Store");
+    fd.set("region", "outside");
+    fd.set("timeZone", "Europe/London");
     const res = await createLocation(ctx.organizationId, fd);
     expect(res.error).toBeUndefined();
     expect(await prisma.location.count({ where: { organizationId: org.id, name: "Downtown Store" } })).toBe(1);
@@ -88,9 +95,11 @@ async function activeOrg() {
   return org;
 }
 
+/** A submitted form. One that says nothing about the state is outside the US. */
 function form(fields: Record<string, string>) {
   const fd = new FormData();
-  for (const [key, value] of Object.entries(fields)) fd.set(key, value);
+  const outside = fields.region === undefined ? { region: "outside", timeZone: "Europe/London" } : {};
+  for (const [key, value] of Object.entries({ ...outside, ...fields })) fd.set(key, value);
   return fd;
 }
 
@@ -109,44 +118,109 @@ async function update(id: string, fields: Record<string, string>) {
   return updateLocation(ctx.organizationId, id, form(fields));
 }
 
+const winterHaven = { name: "Store", city: "Winter Haven", region: "FL", postalCode: "33880" };
+const houston = { name: "Store", city: "houston", region: "TX", postalCode: "77036" };
+const street = { ...houston, addressLine1: "5716 Fondren Rd" };
+
 describe("a location's address", () => {
-  it("is matched to coordinates when the location is created", async () => {
+  it("takes the time zone and position from the ZIP code, whatever was chosen", async () => {
     await activeOrg();
-    const row = await created({ name: "Store", city: "winter haven", region: "FL" });
+    const row = await created({ ...houston, timeZone: "America/New_York" });
     expect(row).toMatchObject({
-      city: "winter haven",
-      region: "FL",
+      city: "houston",
+      region: "TX",
       countryCode: "US",
-      matchedPlace: "Winter Haven, FL",
+      postalCode: "77036",
+      timeZone: "America/Chicago",
+      matchedPlace: "Houston, TX",
     });
-    expect(row.latitude).toBeCloseTo(28.0, 0);
-    expect(row.longitude).toBeCloseTo(-81.7, 0);
+    expect(row.latitude).toBeCloseTo(29.7, 1);
+    expect(row.longitude).toBeCloseTo(-95.54, 1);
+    expect(geocode).not.toHaveBeenCalled();
   });
 
-  it("stores no coordinates for a city that is not found", async () => {
+  it("is placed at its street address when the Census knows it", async () => {
     await activeOrg();
-    const row = await created({ name: "Store", city: "Nowhereville", region: "FL" });
-    expect(row).toMatchObject({ latitude: null, longitude: null, matchedPlace: null, countryCode: "US" });
+    geocode.mockResolvedValue({ latitude: 29.7185861, longitude: -95.5204563 });
+    const row = await created({ ...street, postalCode: "77036-1234" });
+    expect(row).toMatchObject({
+      addressLine1: "5716 Fondren Rd",
+      postalCode: "77036-1234",
+      latitude: 29.7185861,
+      longitude: -95.5204563,
+    });
+    expect(geocode).toHaveBeenCalledWith({
+      street: "5716 Fondren Rd",
+      city: "houston",
+      state: "TX",
+      zip: "77036",
+    });
   });
 
-  it("has no state or country outside the US", async () => {
+  it("is placed at the centre of the ZIP area when the street is not found", async () => {
     await activeOrg();
-    const row = await created({ name: "Store", city: "Winter Haven", region: "" });
-    expect(row).toMatchObject({ region: null, countryCode: null, matchedPlace: null, latitude: null });
+    const row = await created(street);
+    expect(row.latitude).toBeCloseTo(29.7, 1);
+    expect(geocode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ postalCode: "" }, "Enter the ZIP code."],
+    [{ postalCode: "7703" }, "Enter a 5 digit ZIP code."],
+    [{ city: "" }, "Enter the city."],
+    [{ region: "" }, "Choose a state, or Outside the US."],
+    [{ region: "ZZ" }, "Choose a state, or Outside the US."],
+  ])("refuses %j", async (wrong, error) => {
+    await activeOrg();
+    const { createLocation } = await import("@/app/(app)/locations/actions");
+    expect(await createLocation(ctx.organizationId, form({ ...houston, ...wrong }))).toEqual({ error });
+    expect(await prisma.location.count({ where: { organizationId: ctx.organizationId } })).toBe(0);
+  });
+
+  it("asks for a time zone when the list does not have the ZIP code", async () => {
+    await activeOrg();
+    const unlisted = { ...houston, postalCode: "00000" };
+    const { createLocation } = await import("@/app/(app)/locations/actions");
+    expect(await createLocation(ctx.organizationId, form(unlisted))).toEqual({
+      error: "Choose a time zone.",
+    });
+
+    const row = await created({ ...unlisted, timeZone: "America/Chicago" });
+    expect(row).toMatchObject({ timeZone: "America/Chicago", matchedPlace: "Houston, TX" });
+    expect(row.latitude).toBeCloseTo(29.8, 0);
+  });
+
+  it("asks for a time zone outside the US, and gives it no state or position", async () => {
+    await activeOrg();
+    const abroad = { name: "Store", city: "London", region: "outside" };
+    const { createLocation } = await import("@/app/(app)/locations/actions");
+    for (const timeZone of ["", "UTC"]) {
+      expect(await createLocation(ctx.organizationId, form({ ...abroad, timeZone }))).toEqual({
+        error: "Choose a time zone.",
+      });
+    }
+
+    const row = await created({ ...abroad, timeZone: "Europe/London" });
+    expect(row).toMatchObject({
+      timeZone: "Europe/London",
+      region: null,
+      countryCode: null,
+      matchedPlace: null,
+      latitude: null,
+    });
   });
 });
 
 describe("updateLocation", () => {
-  const winterHaven = { name: "Store", city: "Winter Haven", region: "FL" };
-
-  it("changes the city, matches it again and records the change", async () => {
+  it("moves with its ZIP code and records the change", async () => {
     const org = await activeOrg();
     const row = await created(winterHaven);
 
-    expect(await update(row.id, { name: "Shop", city: "Saint Petersburg", region: "FL" })).toEqual({});
+    const moved = { ...winterHaven, name: "Shop", city: "Saint Petersburg", postalCode: "33701" };
+    expect(await update(row.id, moved)).toEqual({});
 
     const after = await find(row.id);
-    expect(after).toMatchObject({ name: "Shop", matchedPlace: "St. Petersburg, FL", countryCode: "US" });
+    expect(after).toMatchObject({ name: "Shop", matchedPlace: "St. Petersburg, FL", postalCode: "33701" });
     expect(after.latitude).toBeCloseTo(27.8, 1);
     expect(
       await prisma.auditLog.count({
@@ -155,31 +229,43 @@ describe("updateLocation", () => {
     ).toBe(1);
   });
 
-  it("clears the match when the city is removed", async () => {
+  it("looks the street up again only when the address changes", async () => {
     await activeOrg();
-    const row = await created(winterHaven);
+    geocode.mockResolvedValue({ latitude: 29.7185861, longitude: -95.5204563 });
+    const row = await created(street);
+    geocode.mockClear();
 
-    expect(await update(row.id, { name: "Store", city: "", region: "FL" })).toEqual({});
+    expect(await update(row.id, { ...street, name: "Renamed" })).toEqual({});
+    expect(geocode).not.toHaveBeenCalled();
+    expect((await find(row.id)).latitude).toBe(29.7185861);
 
-    expect(await find(row.id)).toMatchObject({
-      city: null,
-      latitude: null,
-      longitude: null,
-      matchedPlace: null,
-    });
+    expect(await update(row.id, { ...street, addressLine1: "1 Main St" })).toEqual({});
+    expect(geocode).toHaveBeenCalledTimes(1);
   });
 
-  it("clears the match and the country when the location moves outside the US", async () => {
+  it("refuses a time zone that does not exist", async () => {
+    await activeOrg();
+    const row = await created({ name: "Store" });
+
+    expect(await update(row.id, { name: "Store", region: "outside", timeZone: "America/Houston" })).toEqual({
+      error: "Enter a real time zone, such as America/Chicago.",
+    });
+    expect((await find(row.id)).timeZone).toBe("Europe/London");
+  });
+
+  it("loses its position and country when it moves outside the US", async () => {
     await activeOrg();
     const row = await created(winterHaven);
 
-    expect(await update(row.id, { name: "Store", city: "Winter Haven", region: "" })).toEqual({});
+    const abroad = { ...winterHaven, region: "outside", timeZone: "Europe/London" };
+    expect(await update(row.id, abroad)).toEqual({});
 
     expect(await find(row.id)).toMatchObject({
       region: null,
       countryCode: null,
       latitude: null,
       matchedPlace: null,
+      timeZone: "Europe/London",
     });
   });
 
@@ -190,17 +276,26 @@ describe("updateLocation", () => {
         organizationId: org.id,
         name: "Imported",
         addressLine1: "1 Main St",
+        region: "ON",
+        countryCode: "CA",
         temperatureUnit: "C",
         latitude: 51.5,
         longitude: -0.1,
       },
     });
 
-    expect(await update(row.id, { name: "Renamed", city: "", region: "" })).toEqual({});
+    const renamed = {
+      name: "Renamed",
+      addressLine1: "1 Main St",
+      region: "outside",
+      timeZone: "America/Toronto",
+    };
+    expect(await update(row.id, renamed)).toEqual({});
 
     expect(await find(row.id)).toMatchObject({
       name: "Renamed",
-      addressLine1: "1 Main St",
+      region: "ON",
+      countryCode: "CA",
       temperatureUnit: "C",
       latitude: 51.5,
       longitude: -0.1,
@@ -272,7 +367,7 @@ describe("the Locations page", () => {
 
   it("says where each location's weather is for, and who may edit", async () => {
     await activeOrg();
-    await created({ name: "A", city: "Winter Haven", region: "FL" });
+    await created({ ...winterHaven, name: "A" });
     await created({ name: "B" });
 
     expect(await table()).toMatchObject({
@@ -286,11 +381,13 @@ describe("the Locations page", () => {
     expect((await table()).canEdit).toBe(false);
   });
 
+  // Rows from before ZIP codes were asked for, or from an import.
   it("says that a city and state were not found, or what is still missing", async () => {
-    await activeOrg();
-    await created({ name: "A", city: "Nowhereville", region: "FL" });
-    await created({ name: "B", city: "Winter Haven" });
-    await created({ name: "C", region: "FL" });
+    const org = await activeOrg();
+    const organizationId = org.id;
+    await prisma.location.create({ data: { organizationId, name: "A", city: "Nowhereville", region: "FL" } });
+    await prisma.location.create({ data: { organizationId, name: "B", city: "Winter Haven" } });
+    await prisma.location.create({ data: { organizationId, name: "C", region: "FL" } });
 
     expect((await table()).rows.map((row) => row.weather)).toEqual([
       "No weather: Nowhereville, FL was not found. Try a nearby city",

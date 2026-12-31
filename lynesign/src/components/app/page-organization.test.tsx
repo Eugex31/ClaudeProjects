@@ -21,6 +21,7 @@ import { inviteMember } from "@/app/(app)/users/actions";
 
 vi.mock("@/app/(app)/canvas/actions", () => ({ createCanvas: vi.fn(async () => ({ id: "c1" })) }));
 vi.mock("@/app/(app)/locations/actions", () => ({
+  zipTimeZone: vi.fn().mockResolvedValue("America/New_York"),
   createLocation: vi.fn(async () => ({})),
   updateLocation: vi.fn(async () => ({})),
 }));
@@ -82,8 +83,11 @@ describe("the form that edits a location", () => {
       id: "l1",
       name: "Lobby",
       parentId: null,
+      addressLine1: null,
+      postalCode: "33880",
       city: "Winter Haven",
       region: "FL",
+      countryCode: "US",
       timeZone: "America/New_York",
       locale: "en-US",
     };
@@ -98,9 +102,10 @@ describe("the form that edits a location", () => {
     expect(Object.fromEntries(sent)).toEqual({
       name: "Lobby",
       parentId: "",
+      addressLine1: "",
+      postalCode: "33880",
       city: "Winter Haven",
       region: "FL",
-      timeZone: "America/New_York",
       locale: "en-US",
     });
     expect(createLocation).not.toHaveBeenCalled();

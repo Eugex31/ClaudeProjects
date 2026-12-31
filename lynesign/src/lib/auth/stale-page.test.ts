@@ -78,7 +78,7 @@ const actions: [string, (pageOrg: string) => Promise<object>, (organizationId: s
   ],
   [
     "createLocation",
-    (pageOrg) => createLocation(pageOrg, form({ name: "Lobby" })),
+    (pageOrg) => createLocation(pageOrg, form({ name: "Lobby", region: "outside", timeZone: "Europe/London" })),
     (organizationId) => prisma.location.count({ where: { organizationId } }),
   ],
   [

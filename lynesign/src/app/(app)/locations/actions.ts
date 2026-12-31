@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth/context";
+import { requireOrg, requireRole } from "@/lib/auth/context";
 import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddLocation } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
-import { lookupPlace } from "@/lib/places";
-import { US_STATES } from "@/lib/places/us-states";
+import { placeLocation } from "@/lib/places/location-address";
+import { lookupZip } from "@/lib/places/zips";
 import { locationSchema } from "@/lib/validation/locations";
 
 /** The form's fields, blanks left out, checked. */
@@ -19,22 +19,10 @@ function parseLocation(formData: FormData) {
   return locationSchema.safeParse(raw);
 }
 
-/**
- * Where an address is on the map. A state makes it a US location; a city there
- * that is not found, or no city, leaves it with no coordinates.
- */
-function placeFields(city: string | undefined, region: string | undefined) {
-  const code = region?.toUpperCase();
-  const isState = US_STATES.some((state) => state.code === code);
-  const match = isState && city ? lookupPlace(city, code!) : null;
-  return {
-    city: city ?? null,
-    region: (isState ? code : region) ?? null,
-    countryCode: isState ? "US" : null,
-    latitude: match?.latitude ?? null,
-    longitude: match?.longitude ?? null,
-    matchedPlace: match?.label ?? null,
-  };
+/** The time zone a ZIP code sets, for the form to show, or null. */
+export async function zipTimeZone(zip: string): Promise<string | null> {
+  await requireOrg();
+  return typeof zip === "string" ? (lookupZip(zip)?.timeZone ?? null) : null;
 }
 
 /**
@@ -62,7 +50,7 @@ export async function createLocation(
       error: parsed.error.issues[0]?.message ?? "Check the location details.",
     };
   }
-  const { name, parentId, timeZone, locale, city, region, ...address } = parsed.data;
+  const { name, parentId, locale, addressLine2 } = parsed.data;
 
   if (parentId) {
     const parent = await ctx.db.location.findUnique({ where: { id: parentId } });
@@ -78,15 +66,17 @@ export async function createLocation(
     throw err;
   }
 
+  const placed = await placeLocation(parsed.data, null);
+  if ("error" in placed) return placed;
+
   const created = await ctx.db.location.create({
     data: {
       organizationId: ctx.organizationId,
       name,
       parentId,
-      timeZone,
       locale,
-      ...address,
-      ...placeFields(city, region),
+      addressLine2,
+      ...placed.data,
     },
   });
 
@@ -105,8 +95,8 @@ export async function createLocation(
 
 /**
  * Saves the location form over an existing location of the active organization.
- * The city and state are looked up again, so a wrong match is corrected by
- * changing them. Columns the form does not ask for are left alone, and so are
+ * A changed address is looked up again, so a wrong position is corrected by
+ * changing it. Columns the form does not ask for are left alone, and so are
  * coordinates that came from elsewhere (an import) until the address changes.
  */
 export async function updateLocation(
@@ -125,7 +115,7 @@ export async function updateLocation(
       error: parsed.error.issues[0]?.message ?? "Check the location details.",
     };
   }
-  const { name, parentId, timeZone, locale, city, region } = parsed.data;
+  const { name, parentId, locale } = parsed.data;
 
   const locations = await ctx.db.location.findMany();
   const byId = new Map(locations.map((location) => [location.id, location]));
@@ -146,18 +136,12 @@ export async function updateLocation(
     }
   }
 
-  const place = placeFields(city, region);
-  const moved = place.city !== current.city || place.region !== current.region;
+  const placed = await placeLocation(parsed.data, current);
+  if ("error" in placed) return placed;
 
   await ctx.db.location.update({
     where: { id: locationId },
-    data: {
-      name,
-      parentId: parentId ?? null,
-      timeZone,
-      locale,
-      ...(moved || place.matchedPlace ? place : {}),
-    },
+    data: { name, parentId: parentId ?? null, locale, ...placed.data },
   });
 
   await writeAudit({

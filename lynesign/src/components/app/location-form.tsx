@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createLocation, updateLocation } from "@/app/(app)/locations/actions";
+import { LocationAddressFields } from "@/components/app/location-address-fields";
 import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +19,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { US_STATES } from "@/lib/places/us-states";
 
 const SELECT_CLASS =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -33,8 +33,11 @@ export interface LocationFormValues {
   id: string;
   name: string;
   parentId: string | null;
+  addressLine1: string | null;
+  postalCode: string | null;
   city: string | null;
   region: string | null;
+  countryCode: string | null;
   timeZone: string;
   locale: string;
 }
@@ -102,11 +105,11 @@ export function LocationForm({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{location ? "Edit location" : "Add location"}</DialogTitle>
           <DialogDescription>
-            Group your screens by site. Only a name is required.
+            Group your screens by site. The ZIP code sets the time zone and map position.
           </DialogDescription>
         </DialogHeader>
 
@@ -150,46 +153,11 @@ export function LocationForm({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="location-city">City</Label>
-              <Input id="location-city" name="city" defaultValue={location?.city ?? ""} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="location-state">State</Label>
-              <select
-                id="location-state"
-                name="region"
-                defaultValue={location?.region?.toUpperCase() ?? ""}
-                className={SELECT_CLASS}
-              >
-                <option value="">Outside the US</option>
-                {US_STATES.map((state) => (
-                  <option key={state.code} value={state.code}>
-                    {state.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <LocationAddressFields location={location} />
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="location-timezone">Time zone</Label>
-              <Input
-                id="location-timezone"
-                name="timeZone"
-                defaultValue={location?.timeZone ?? "UTC"}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="location-locale">Locale</Label>
-              <Input
-                id="location-locale"
-                name="locale"
-                defaultValue={location?.locale ?? "en-US"}
-              />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="location-locale">Locale</Label>
+            <Input id="location-locale" name="locale" defaultValue={location?.locale ?? "en-US"} />
           </div>
 
           <DialogFooter showCloseButton>

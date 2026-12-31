@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { ScreenForm } from "@/components/app/screen-form";
 import { ScreensTable, type ScreenTableRow } from "@/app/(app)/screens/screens-table";
+import { shownStatus } from "@/lib/screens/status";
 
 export const metadata = { title: "Screens" };
 
@@ -99,11 +100,12 @@ export default async function ScreensPage() {
   const canAssignPlaylist = can(ctx.actor, "playlist.assign");
   const canUpdateScreen = can(ctx.actor, "screen.update");
 
+  const now = new Date().getTime();
   const rows: ScreenRow[] = screens.map((screen, i) => ({
     id: screen.id,
     name: screen.name,
     locationName: screen.location?.name ?? "Unassigned",
-    status: screen.status,
+    status: shownStatus(screen, now),
     lastSeen: lastSeenLabel(screen.lastSeenAt),
     playlistId: screen.playlistId,
     canvasId: screen.canvasId,

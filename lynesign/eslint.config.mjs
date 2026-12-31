@@ -44,6 +44,11 @@ const RAW_PRISMA_ALLOWED = [
   // The global Tv table and its platform audit entries; a change requires
   // `devices.manage`, a list `devices.view`.
   "src/lib/platform/tvs.ts",
+  // The Admin map: every customer's locations, read only, after requirePlatform.
+  "src/lib/platform/map.ts",
+  // Places the locations of every organization once; each row is read and
+  // written through forOrg, only the list of organizations is unscoped.
+  "src/lib/places/backfill.ts",
   // An enrolled Pi's check-in: its global Device row, the screen it is assigned
   // and the global Release it was sent, found by id. The route has matched the
   // Pi's key.

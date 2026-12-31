@@ -142,6 +142,6 @@ describe("the Breaks link in the admin navigation", () => {
   it("is not there for Support", async () => {
     platformRole = "SUPPORT";
 
-    expect(await links()).toEqual(["Organizations", "Devices", "TVs", "Releases"]);
+    expect(await links()).toEqual(["Organizations", "Map", "Devices", "TVs", "Releases"]);
   });
 });
