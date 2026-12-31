@@ -1,15 +1,16 @@
 import { MapPin } from "lucide-react";
 
-import { listAdminLocations } from "@/lib/platform/map";
+import { listMapLocations } from "@/lib/platform/map";
 import { EmptyState } from "@/components/app/empty-state";
 import { LocationsTable } from "@/components/app/locations-table";
+import { LocationViews } from "@/components/app/location-views";
 import { PageHeader } from "@/components/app/page-header";
 
 export const metadata = { title: "Locations" };
 
 /** Every organization's locations and where they are. */
 export default async function AdminLocationsPage() {
-  const rows = await listAdminLocations();
+  const rows = await listMapLocations();
 
   return (
     <div className="space-y-6">
@@ -17,6 +18,7 @@ export default async function AdminLocationsPage() {
         title="Locations"
         description="Every organization's locations, where they are and how many screens are online."
       />
+      <LocationViews base="/admin/locations" current="list" />
       {rows.length === 0 ? (
         <EmptyState
           icon={MapPin}

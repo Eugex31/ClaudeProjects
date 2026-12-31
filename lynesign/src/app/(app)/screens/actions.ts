@@ -97,6 +97,53 @@ export async function createScreen(
 }
 
 /**
+ * Renames a screen and places it at a location. Its player stays paired. Gated by
+ * `requireRole("screen.update")`; the location must be one of the caller's own.
+ */
+export async function updateScreen(
+  pageOrganizationId: string,
+  screenId: string,
+  input: { name: string; locationId: string },
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
+
+  const gone = { error: "That screen no longer exists." };
+  if (typeof screenId !== "string") return gone;
+  const parsed = screenSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the screen details." };
+  }
+  const { name, locationId } = parsed.data;
+
+  const location = await ctx.db.location.findUnique({ where: { id: locationId } });
+  if (!location) {
+    return { error: "Choose a location from your organization." };
+  }
+
+  const { count } = await ctx.db.screen.updateMany({
+    where: { id: screenId },
+    data: { name, locationId },
+  });
+  if (count === 0) return gone;
+
+  await writeAudit({
+    organizationId: ctx.organizationId,
+    actorType: "USER",
+    actorId: ctx.user.id,
+    action: "screen.update",
+    targetType: "Screen",
+    targetId: screenId,
+  });
+
+  revalidatePath("/screens");
+  revalidatePath("/locations");
+  return {};
+}
+
+/**
  * Issues a fresh pairing code for an existing screen, unpairing it: the current
  * device token hash is cleared and the status returns to `UNPAIRED`, so the old
  * player can no longer authenticate. A screen a LyneSign Pi holds keeps both,

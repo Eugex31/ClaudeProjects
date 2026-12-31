@@ -5,6 +5,7 @@ import { can } from "@/lib/rbac/can";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { LocationForm } from "@/components/app/location-form";
+import { LocationViews } from "@/components/app/location-views";
 import { LocationsTable, type LocationRow } from "@/components/app/locations-table";
 import { parseWeek } from "@/lib/hours/week";
 import { SUMMARY_SCREENS, summarizeLocation } from "@/lib/locations/summary";
@@ -53,6 +54,8 @@ export default async function LocationsPage() {
         description="Group your screens by site so schedules and reporting follow the physical layout of your network."
         actions={<LocationForm />}
       />
+
+      <LocationViews base="/locations" current="list" />
 
       {rows.length === 0 ? (
         <EmptyState

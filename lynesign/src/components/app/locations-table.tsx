@@ -19,7 +19,14 @@ export type LocationRow = LocationSummary & {
 export function LocationsTable({ rows }: { rows: LocationRow[] }) {
   const columns: DataTableColumn<LocationRow>[] = [
     ...(rows.some((row) => row.customer !== undefined)
-      ? [{ key: "customer", header: "Organization", sortable: true }]
+      ? [
+          {
+            key: "customer",
+            header: "Organization",
+            sortable: true,
+            render: (row: LocationRow) => <span className="font-semibold">{row.customer}</span>,
+          },
+        ]
       : []),
     { key: "name", header: "Location", sortable: true },
     {

@@ -440,3 +440,119 @@ describe("setScreenHours", () => {
     expect(await other.hours()).toBeNull();
   });
 });
+
+describe("updateScreen", () => {
+  async function fixture(prefix: string) {
+    const org = await orgOnPlan(prefix, "GROWTH");
+    const place = (name: string, organizationId = org.id) =>
+      prisma.location.create({ data: { organizationId, name } });
+    const from = await place("Front");
+    const to = await place("Back");
+    const screen = await prisma.screen.create({
+      data: { organizationId: org.id, locationId: from.id, name: "Wall", deviceTokenHash: from.id },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    ctx.actor = { kind: "user", userId: "u1", role: "CONTENT_MANAGER" };
+    return { org, from, to, screen, place };
+  }
+
+  async function update(screenId: string, input: unknown, pageOrganizationId = ctx.organizationId) {
+    const { updateScreen } = await import("@/app/(app)/screens/actions");
+    return updateScreen(pageOrganizationId, screenId, input as { name: string; locationId: string });
+  }
+
+  const find = (id: string) => prisma.screen.findUniqueOrThrow({ where: { id } });
+
+  it("renames a screen and moves it, keeping its player", async () => {
+    const { from, to, screen } = await fixture("upd");
+
+    expect(await update(screen.id, { name: " Window ", locationId: to.id })).toEqual({});
+    expect(await find(screen.id)).toMatchObject({
+      name: "Window",
+      locationId: to.id,
+      deviceTokenHash: from.id,
+    });
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: "screen.update", targetId: screen.id },
+    });
+    expect(audit).not.toBeNull();
+  });
+
+  it.each([
+    [{ name: "", locationId: "x" }, /screen name/],
+    [{ name: "Wall" }, /./],
+    [null, /./],
+  ])("refuses %j", async (input, message) => {
+    const { from, screen } = await fixture("upd-bad");
+
+    expect((await update(screen.id, input)).error).toMatch(message);
+    expect(await find(screen.id)).toMatchObject({ name: "Wall", locationId: from.id });
+  });
+
+  it("refuses another organization's location", async () => {
+    const { from, screen, place } = await fixture("upd-loc");
+    const other = await orgOnPlan("upd-other", "GROWTH");
+    const theirs = await place("Theirs", other.id);
+
+    const result = await update(screen.id, { name: "Wall", locationId: theirs.id });
+
+    expect(result.error).toMatch(/your organization/);
+    expect((await find(screen.id)).locationId).toBe(from.id);
+  });
+
+  it("finds no screen of another organization", async () => {
+    const { screen } = await fixture("upd-theirs");
+    const mine = await fixture("upd-mine");
+
+    const result = await update(screen.id, { name: "Taken", locationId: mine.to.id });
+
+    expect(result.error).toMatch(/no longer exists/);
+    expect((await find(screen.id)).name).toBe("Wall");
+  });
+
+  it("is refused to a viewer and to a page drawn for another organization", async () => {
+    const { to, screen } = await fixture("upd-role");
+    const input = { name: "Window", locationId: to.id };
+
+    expect((await update(screen.id, input, "another")).error).toMatch(/another organization/);
+    ctx.actor = { kind: "user", userId: "u1", role: "VIEWER" };
+    await expect(update(screen.id, input)).rejects.toThrow(/permission/i);
+    ctx.actor = { kind: "user", userId: "u1", role: "MANAGER" };
+    expect((await find(screen.id)).name).toBe("Wall");
+  });
+});
+
+describe("ScreensPage Pi ID", () => {
+  it("names each screen's Pi by its tag, else its serial number, and no other customer's", async () => {
+    const org = await orgOnPlan("pi", "GROWTH");
+    const other = await orgOnPlan("pi-other", "GROWTH");
+    const screenIn = async (organizationId: string, name: string, pi?: { tag: string | null }) => {
+      const location = await prisma.location.create({ data: { organizationId, name: "HQ" } });
+      const screen = await prisma.screen.create({
+        data: { organizationId, locationId: location.id, name },
+      });
+      const serial = `serial-${screen.id}`;
+      if (pi) await prisma.device.create({ data: { serial, tag: pi.tag, screenId: screen.id } });
+      return serial;
+    };
+    await screenIn(org.id, "A tagged", { tag: `LS-${org.id}` });
+    const serial = await screenIn(org.id, "B untagged", { tag: null });
+    await screenIn(org.id, "C browser");
+    await screenIn(other.id, "D theirs", { tag: `LS-${other.id}` });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+
+    const { default: ScreensPage } = await import("@/app/(app)/screens/page");
+    const page = (await ScreensPage()) as ReactElement<{ children: ReactElement[] }>;
+    const table = page.props.children[1] as ReactElement<{
+      rows: Array<{ name: string; piId: string | null }>;
+    }>;
+
+    expect(table.props.rows.map(({ name, piId }) => [name, piId])).toEqual([
+      ["A tagged", `LS-${org.id}`],
+      ["B untagged", serial],
+      ["C browser", null],
+    ]);
+  });
+});

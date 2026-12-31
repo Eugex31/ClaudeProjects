@@ -4,11 +4,12 @@ import { Map as MapIcon } from "lucide-react";
 import { requireOrg } from "@/lib/auth/context";
 import { listOrgMapLocations } from "@/lib/map/locations";
 import { EmptyState } from "@/components/app/empty-state";
+import { LocationViews } from "@/components/app/location-views";
 import { MapView } from "@/components/app/map-view";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 
-export const metadata = { title: "Map" };
+export const metadata = { title: "Locations map" };
 
 /** Where the organization's screens are and whether they are online. */
 export default async function MapPage() {
@@ -18,9 +19,10 @@ export default async function MapPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Map"
+        title="Locations"
         description="Your locations, and whether their screens are online now."
       />
+      <LocationViews base="/locations" current="map" />
       {locations.length === 0 ? (
         <EmptyState
           icon={MapIcon}

@@ -329,7 +329,7 @@ describe("the Locations page", () => {
   async function table() {
     const { default: LocationsPage } = await import("@/app/(app)/locations/page");
     const page = (await LocationsPage()) as ReactElement<{ children: ReactElement<TableProps>[] }>;
-    return page.props.children[1].props;
+    return page.props.children.find((child) => child.props.rows)!.props;
   }
 
   it("shows the address, hours and screens of each location, and who may edit", async () => {

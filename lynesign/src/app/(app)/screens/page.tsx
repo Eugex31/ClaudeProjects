@@ -12,6 +12,7 @@ import { ScreenForm } from "@/components/app/screen-form";
 import { ScreensTable, type ScreenTableRow } from "@/app/(app)/screens/screens-table";
 import { shownStatus } from "@/lib/screens/status";
 import { parseWeek } from "@/lib/hours/week";
+import { SUMMARY_SCREENS, summarizeLocation } from "@/lib/locations/summary";
 
 export const metadata = { title: "Screens" };
 
@@ -38,9 +39,11 @@ export default async function ScreensPage() {
         location: { select: { name: true } },
         playlist: { select: { name: true } },
         canvas: { select: { name: true } },
+        // A Pi is LyneSign's own; only the one on this screen is read with it.
+        device: { select: { tag: true, serial: true } },
       },
     }),
-    ctx.db.location.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    ctx.db.location.findMany({ orderBy: { name: "asc" }, include: { screens: SUMMARY_SCREENS } }),
     ctx.db.playlist.findMany({
       where: { archivedAt: null },
       select: { id: true, name: true },
@@ -103,9 +106,17 @@ export default async function ScreensPage() {
   const canUpdateScreen = can(ctx.actor, "screen.update");
 
   const now = new Date().getTime();
+  // Described as the Locations list describes them.
+  const places = locations.map((location) => {
+    const { id, name, address, timeZone, hours } = summarizeLocation(location, new Date(now));
+    return { id, name, address, timeZone, hours };
+  });
   const rows: ScreenRow[] = screens.map((screen, i) => ({
     id: screen.id,
     name: screen.name,
+    // As the Admin names it.
+    piId: screen.device ? (screen.device.tag ?? screen.device.serial) : null,
+    locationId: screen.locationId,
     locationName: screen.location?.name ?? "Unassigned",
     status: shownStatus(screen, now),
     lastSeen: lastSeenLabel(screen.lastSeenAt),
@@ -126,7 +137,7 @@ export default async function ScreensPage() {
         description="Every display on your network. Add a screen to get a pairing code, then enter it on the device to bring it online."
         actions={
           <ScreenForm
-            locations={locations}
+            locations={places}
             playlists={playlists}
             canAssignPlaylist={canAssignPlaylist}
           />
@@ -140,7 +151,7 @@ export default async function ScreensPage() {
           description="Add your first screen to start showing content."
           action={
             <ScreenForm
-              locations={locations}
+              locations={places}
               playlists={playlists}
               canAssignPlaylist={canAssignPlaylist}
             />
@@ -149,6 +160,7 @@ export default async function ScreensPage() {
       ) : (
         <ScreensTable
           rows={rows}
+          locations={places}
           playlists={playlists}
           canvases={canvases}
           canUpdate={canUpdateScreen}

@@ -7,16 +7,23 @@ import type { Location, Prisma } from "@prisma/client";
 
 import { hoursSummary } from "@/lib/hours/summary";
 import { parseWeek } from "@/lib/hours/week";
-import { addressOf } from "@/lib/map/locations";
 import { lookupPlace } from "@/lib/places";
 import { isScreenOnline } from "@/lib/screens/status";
 
 /** Every screen of the location, with what tells whether it is online. */
 export const SUMMARY_SCREENS = {
-  select: { deviceTokenHash: true, status: true, lastSeenAt: true, pollIntervalSeconds: true },
+  orderBy: [{ name: "asc" }, { id: "asc" }],
+  select: {
+    id: true,
+    name: true,
+    deviceTokenHash: true,
+    status: true,
+    lastSeenAt: true,
+    pollIntervalSeconds: true,
+  },
 } satisfies Prisma.Location$screensArgs;
 
-type Listed = Prisma.LocationGetPayload<{ include: { screens: typeof SUMMARY_SCREENS } }>;
+export type ListedLocation = Prisma.LocationGetPayload<{ include: { screens: typeof SUMMARY_SCREENS } }>;
 
 export type LocationSummary = {
   id: string;
@@ -33,6 +40,12 @@ export type LocationSummary = {
   unpaired: number;
 };
 
+/** The street, city, state and ZIP code on one line, or "" for none of them. */
+function addressOf({ addressLine1, city, region, postalCode }: Location): string {
+  const stateAndZip = [region, postalCode].filter(Boolean).join(" ");
+  return [addressLine1, city, stateAndZip].filter(Boolean).join(", ");
+}
+
 function weatherProblem({ matchedPlace, city, region, countryCode }: Location): string | null {
   if (matchedPlace) return null;
   if (!city || !region) return "No weather: add a city and state";
@@ -43,7 +56,7 @@ function weatherProblem({ matchedPlace, city, region, countryCode }: Location): 
   return `No weather: ${city}, ${region} was not found. Try a nearby city`;
 }
 
-export function summarizeLocation(location: Listed, now: Date): LocationSummary {
+export function summarizeLocation(location: ListedLocation, now: Date): LocationSummary {
   const paired = location.screens.filter((screen) => screen.deviceTokenHash !== null);
   const online = paired.filter((screen) => isScreenOnline(screen, now.getTime())).length;
   return {

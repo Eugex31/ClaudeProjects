@@ -20,11 +20,11 @@ function details(location: MapLocation): HTMLElement {
     if (bold) element.style.fontWeight = "600";
     box.append(element);
   };
-  line(location.name, true);
-  if (location.customer) line(location.customer);
-  if (location.address) line(location.address);
-  if (location.screens.length === 0) line("No player");
-  for (const screen of location.screens) {
+  if (location.customer) line(location.customer, true);
+  line(location.name, !location.customer);
+  line(location.address);
+  if (location.players.length === 0) line("No player");
+  for (const screen of location.players) {
     line(`${screen.name}: ${screen.online ? "Online" : "Offline"}, seen ${screen.lastSeen}`);
   }
   return box;

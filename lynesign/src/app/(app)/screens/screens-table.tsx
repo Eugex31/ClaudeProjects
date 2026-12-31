@@ -11,12 +11,16 @@ import { StatusDot } from "@/components/app/status-dot";
 import { Button } from "@/components/ui/button";
 import { hoursLabel, type Week } from "@/lib/hours/week";
 import { ScreenHoursButton } from "@/components/app/screens/screen-hours";
+import { ScreenEditDialog, type ScreenPlace } from "@/components/app/screens/screen-edit-dialog";
 import { ScreenContentSourceDialog } from "@/components/app/screens/screen-content-source-dialog";
 import { ScreenPreviewDialog } from "@/components/app/screens/screen-preview-dialog";
 
 export interface ScreenTableRow {
   id: string;
   name: string;
+  /** The Pi on this screen, or null for none. */
+  piId: string | null;
+  locationId: string;
   locationName: string;
   status: ShownStatus;
   lastSeen: string;
@@ -39,6 +43,7 @@ interface NamedRow {
 
 export interface ScreensTableProps {
   rows: ScreenTableRow[];
+  locations: ScreenPlace[];
   playlists: NamedRow[];
   canvases: NamedRow[];
   canUpdate: boolean;
@@ -168,13 +173,39 @@ function HoursAction({ row }: { row: ScreenTableRow }) {
  */
 export function ScreensTable({
   rows,
+  locations,
   playlists,
   canvases,
   canUpdate,
 }: ScreensTableProps) {
   const columns: DataTableColumn<ScreenTableRow>[] = [
-    { key: "name", header: "Name", sortable: true },
-    { key: "locationName", header: "Location", sortable: true },
+    {
+      key: "name",
+      header: "Name",
+      sortable: true,
+      render: (row) => (
+        <div className="flex items-center gap-1">
+          <div>
+            <div>{row.name}</div>
+            <div className="text-xs text-body">{row.piId ? `Pi ${row.piId}` : "No Pi"}</div>
+          </div>
+          {canUpdate ? <ScreenEditDialog screen={row} locations={locations} /> : null}
+        </div>
+      ),
+    },
+    {
+      key: "locationName",
+      header: "Location",
+      sortable: true,
+      render: (row) => (
+        <div className="min-w-44 whitespace-normal">
+          <div>{row.locationName}</div>
+          <div className="text-xs text-body">
+            {locations.find((location) => location.id === row.locationId)?.address}
+          </div>
+        </div>
+      ),
+    },
     {
       key: "status",
       header: "Status",

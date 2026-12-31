@@ -90,7 +90,6 @@ describe("the admin navigation", () => {
       { name: "Team", current: true },
       { name: "Breaks", current: false },
       { name: "Locations", current: false },
-      { name: "Map", current: false },
       { name: "Devices", current: false },
       { name: "TVs", current: false },
       { name: "Releases", current: false },
@@ -106,7 +105,6 @@ describe("the admin navigation", () => {
       { name: "Team", current: false },
       { name: "Breaks", current: false },
       { name: "Locations", current: false },
-      { name: "Map", current: false },
       { name: "Devices", current: false },
       { name: "TVs", current: false },
       { name: "Releases", current: false },
@@ -114,8 +112,8 @@ describe("the admin navigation", () => {
   });
 
   it.each([
-    ["MANAGER", ["Dashboard", "Organizations", "Breaks", "Locations", "Map", "Devices", "TVs", "Releases"]],
-    ["SUPPORT", ["Dashboard", "Organizations", "Locations", "Map", "Devices", "TVs", "Releases"]],
+    ["MANAGER", ["Dashboard", "Organizations", "Breaks", "Locations", "Devices", "TVs", "Releases"]],
+    ["SUPPORT", ["Dashboard", "Organizations", "Locations", "Devices", "TVs", "Releases"]],
   ] as const)("shows %s no Team", async (role, names) => {
     platformRole = role;
     pathname = "/admin";

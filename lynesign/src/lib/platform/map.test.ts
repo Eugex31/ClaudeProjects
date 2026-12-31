@@ -60,19 +60,24 @@ describe("listMapLocations", () => {
       address: "5716 Fondren Rd, Houston, TX 77036",
       latitude: 29.7,
       longitude: -95.5,
+      timeZone: "UTC",
+      hours: "All day",
+      screens: 3,
       online: 1,
       offline: 1,
-      screens: [
+      unpaired: 1,
+      players: [
         { name: "A front", online: true, lastSeen: "less than a minute ago" },
         { name: "B back", online: false, lastSeen: "about 1 hour ago" },
       ],
     });
     expect(listed.find((l) => l.id === bare.id)).toMatchObject({
-      address: "",
+      address: "No address",
       latitude: null,
+      screens: 0,
       online: 0,
       offline: 0,
-      screens: [],
+      players: [],
     });
   });
 

@@ -1,7 +1,7 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 
-import { setScreenBreaks, setScreenHours } from "@/app/(app)/screens/actions";
+import { setScreenBreaks, setScreenHours, updateScreen } from "@/app/(app)/screens/actions";
 import { ScreensTable, type ScreenTableRow } from "@/app/(app)/screens/screens-table";
 import { PageOrganizationProvider } from "@/components/app/page-organization";
 
@@ -10,6 +10,7 @@ vi.mock("@/app/(app)/screens/actions", () => ({
   setScreenContentSource: vi.fn(async () => ({ ok: true })),
   setScreenBreaks: vi.fn(async () => ({})),
   setScreenHours: vi.fn(async () => ({})),
+  updateScreen: vi.fn(async () => ({})),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -18,7 +19,9 @@ function row(overrides: Partial<ScreenTableRow>): ScreenTableRow {
   return {
     id: "s1",
     name: "Wall",
+    locationId: "l1",
     locationName: "HQ",
+    piId: null,
     status: "ONLINE",
     lastSeen: "1 minute ago",
     playlistId: null,
@@ -35,7 +38,13 @@ function row(overrides: Partial<ScreenTableRow>): ScreenTableRow {
 
 function renderRow(overrides: Partial<ScreenTableRow>) {
   return render(
-    <ScreensTable rows={[row(overrides)]} playlists={[]} canvases={[]} canUpdate={false} />,
+    <ScreensTable
+      rows={[row(overrides)]}
+      locations={[]}
+      playlists={[]}
+      canvases={[]}
+      canUpdate={false}
+    />,
   );
 }
 
@@ -88,7 +97,7 @@ describe("ScreensTable breaks column", () => {
     vi.mocked(setScreenBreaks).mockClear();
     const { getByRole } = render(
       <PageOrganizationProvider organizationId="o1">
-        <ScreensTable rows={[row({ breaksEnabled })]} playlists={[]} canvases={[]} canUpdate />
+        <ScreensTable rows={[row({ breaksEnabled })]} locations={[]} playlists={[]} canvases={[]} canUpdate />
       </PageOrganizationProvider>,
     );
 
@@ -117,7 +126,7 @@ describe("ScreensTable hours column", () => {
   it("saves what is chosen for the screen", async () => {
     const view = render(
       <PageOrganizationProvider organizationId="o1">
-        <ScreensTable rows={[row({ hours: own })]} playlists={[]} canvases={[]} canUpdate />
+        <ScreensTable rows={[row({ hours: own })]} locations={[]} playlists={[]} canvases={[]} canUpdate />
       </PageOrganizationProvider>,
     );
     fireEvent.click(view.getByRole("button", { name: "Change hours of Wall" }));
@@ -126,5 +135,62 @@ describe("ScreensTable hours column", () => {
     });
 
     expect(setScreenHours).toHaveBeenCalledWith("o1", "s1", JSON.stringify(own));
+  });
+});
+
+
+const places = [
+  { id: "l1", name: "HQ", address: "1 Main St, Houston, TX 77002", timeZone: "America/Chicago", hours: "All day" },
+  { id: "l2", name: "Depot", address: "No address", timeZone: "UTC", hours: "Mon-Fri 9 AM-5 PM" },
+];
+
+describe("ScreensTable Pi ID", () => {
+  it("is under the screen name, or says there is no Pi", () => {
+    const named = renderRow({ piId: "LS-001" });
+    expect(named.getByText("Pi LS-001")).toBeTruthy();
+    named.unmount();
+
+    expect(renderRow({}).getByText("No Pi")).toBeTruthy();
+  });
+});
+
+describe("ScreensTable location", () => {
+  const table = (canUpdate: boolean) =>
+    render(
+      <PageOrganizationProvider organizationId="o1">
+        <ScreensTable
+          rows={[row({})]}
+          locations={places}
+          playlists={[]}
+          canvases={[]}
+          canUpdate={canUpdate}
+        />
+      </PageOrganizationProvider>,
+    );
+
+  it("shows the address the Locations page shows, with no Edit for someone who cannot", () => {
+    const view = table(false);
+    expect(view.getByText("1 Main St, Houston, TX 77002")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Edit Wall" })).toBeNull();
+    view.unmount();
+  });
+
+  it("edits the name and location, saying what the chosen location brings", async () => {
+    const view = table(true);
+    fireEvent.click(view.getByRole("button", { name: "Edit Wall" }));
+    const dialog = within(view.baseElement.querySelector("[role=dialog]") as HTMLElement);
+    expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe("Wall");
+    expect(dialog.getByText("America/Chicago")).toBeTruthy();
+
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Window" } });
+    fireEvent.change(dialog.getByLabelText("Location"), { target: { value: "l2" } });
+    expect(dialog.getByText("No address")).toBeTruthy();
+    expect(dialog.getByText("Mon-Fri 9 AM-5 PM")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+    });
+
+    expect(updateScreen).toHaveBeenCalledWith("o1", "s1", { name: "Window", locationId: "l2" });
+    view.unmount();
   });
 });
