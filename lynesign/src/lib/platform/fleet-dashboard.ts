@@ -22,6 +22,8 @@ export type Outage = Place & {
 };
 export type FleetDashboard = {
   online: number;
+  /** On a screen, silent and not down: not yet 10 minutes, or outside its hours. */
+  offline: number;
   down: number;
   inStock: number;
   downNow: DownPi[];
@@ -76,10 +78,13 @@ export async function fleetDashboard(now: Date = new Date()): Promise<FleetDashb
     })
     .sort((a, b) => a.since.getTime() - b.since.getTime());
 
+  const heard = ({ lastSeenAt }: { lastSeenAt: Date | null }) =>
+    !!lastSeenAt && now.getTime() - lastSeenAt.getTime() <= ONLINE_WITHIN_MS;
+  const listed = new Set(downNow.map((pi) => pi.deviceId));
+
   return {
-    online: devices.filter(
-      (d) => d.lastSeenAt && now.getTime() - d.lastSeenAt.getTime() <= ONLINE_WITHIN_MS,
-    ).length,
+    online: devices.filter(heard).length,
+    offline: devices.filter((d) => d.screen && !heard(d) && !listed.has(d.id)).length,
     down: downNow.length,
     inStock: devices.filter((d) => !d.screen).length,
     downNow,

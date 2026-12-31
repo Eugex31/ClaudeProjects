@@ -94,6 +94,25 @@ describe("fleetDashboard", () => {
     expect({ online, down, inStock }).toEqual({ online: 2, down: 1, inStock: 2 });
   });
 
+  // Every Pi in the fleet is in one of the counts.
+  it("counts as offline a Pi on a screen that is silent and not down", async () => {
+    await pi(5);
+    await pi(90, { hours: CLOSED });
+    await pi(null);
+    await pi(30);
+    await pi(1);
+    await pi(30, { onScreen: false });
+
+    const { online, offline, down, inStock } = await fleetDashboard(NOW);
+
+    expect({ online, offline, down, inStock }).toEqual({
+      online: 1,
+      offline: 3,
+      down: 1,
+      inStock: 1,
+    });
+  });
+
   it("lists what is down now, longest first, with no worker running", async () => {
     const short = await pi(15);
     const long = await pi(90);

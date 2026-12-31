@@ -27,7 +27,7 @@ const PiLink = ({ id, name }: { id: string; name: string }) => (
 
 /** The state of the fleet at a glance: what is down and what was. */
 export default async function AdminDashboardPage() {
-  const { online, down, inStock, downNow, outages } = await fleetDashboard();
+  const { online, offline, down, inStock, downNow, outages } = await fleetDashboard();
 
   return (
     <div className="space-y-6">
@@ -36,8 +36,9 @@ export default async function AdminDashboardPage() {
         description="A Pi is down when it is silent for 10 minutes within its working hours."
       />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile label="Online" value={online} />
+        <StatTile label="Offline" value={offline} hint="Silent, not counted as down" />
         <StatTile label="Down" value={down} tone={down > 0 ? "danger" : "default"} />
         <StatTile label="In stock" value={inStock} />
       </div>
