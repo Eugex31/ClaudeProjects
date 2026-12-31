@@ -60,7 +60,7 @@ export async function checkIn(
 
     const screen = row.screenId
       ? await tx.screen.findUnique({
-          where: { id: row.screenId },
+          where: { id: row.screenId, archivedAt: null },
           select: {
             id: true,
             deviceTokenHash: true,

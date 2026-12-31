@@ -556,3 +556,217 @@ describe("ScreensPage Pi ID", () => {
     ]);
   });
 });
+
+describe("removeScreen", () => {
+  async function fixture(prefix: string) {
+    const org = await orgOnPlan(prefix, "TRIAL");
+    const location = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const playlist = await prisma.playlist.create({ data: { organizationId: org.id, name: "Loop" } });
+    const screen = await prisma.screen.create({
+      data: {
+        organizationId: org.id,
+        locationId: location.id,
+        name: "Wall",
+        status: "ONLINE",
+        deviceTokenHash: `token-${location.id}`,
+        playlistId: playlist.id,
+      },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    ctx.actor = { kind: "user", userId: "u1", role: "MANAGER" };
+    return { org, location, playlist, screen };
+  }
+
+  async function remove(screenId: string, pageOrganizationId = ctx.organizationId) {
+    const { removeScreen } = await import("@/app/(app)/screens/actions");
+    return removeScreen(pageOrganizationId, screenId);
+  }
+
+  const find = (id: string) => prisma.screen.findUniqueOrThrow({ where: { id } });
+
+  it("takes the screen away, disconnects its player and keeps what it played", async () => {
+    const { org, playlist, screen } = await fixture("rm");
+    const campaign = await prisma.campaign.create({
+      data: {
+        organizationId: org.id,
+        name: "Sale",
+        playlistId: playlist.id,
+        startsAt: new Date("2026-01-01"),
+        endsAt: new Date("2027-01-01"),
+        screens: { create: { organizationId: org.id, screenId: screen.id } },
+      },
+    });
+    await prisma.playbackEvent.create({
+      data: {
+        id: `play-${screen.id}`,
+        organizationId: org.id,
+        screenId: screen.id,
+        source: "playlist",
+        airedAt: new Date(),
+        durationSeconds: 10,
+      },
+    });
+
+    expect(await remove(screen.id)).toEqual({});
+
+    expect(await find(screen.id)).toMatchObject({
+      status: "UNPAIRED",
+      deviceTokenHash: null,
+      pairingCode: null,
+      playlistId: null,
+    });
+    expect((await find(screen.id)).archivedAt).toBeInstanceOf(Date);
+    expect(await forOrg(org.id).screen.findMany()).toEqual([]);
+    expect(await forOrg(org.id).screen.count()).toBe(0);
+    expect(await prisma.campaignScreen.count({ where: { campaignId: campaign.id } })).toBe(0);
+    expect(await prisma.playbackEvent.count({ where: { screenId: screen.id } })).toBe(1);
+    expect(
+      await prisma.auditLog.findFirst({ where: { action: "screen.delete", targetId: screen.id } }),
+    ).not.toBeNull();
+  });
+
+  it("frees the screen's place in the plan", async () => {
+    const { org, location, screen } = await fixture("rm-plan");
+    for (const name of ["B", "C"]) {
+      await prisma.screen.create({
+        data: { organizationId: org.id, locationId: location.id, name },
+      });
+    }
+    await remove(screen.id);
+
+    const { createScreen } = await import("@/app/(app)/screens/actions");
+    const form = new FormData();
+    form.set("name", "New");
+    form.set("locationId", location.id);
+    expect((await createScreen(form)).error).toBeUndefined();
+  });
+
+  it("leaves nothing to change once removed", async () => {
+    const { location, screen } = await fixture("rm-after");
+    await remove(screen.id);
+    const actions = await import("@/app/(app)/screens/actions");
+
+    expect((await remove(screen.id)).error).toMatch(/no longer exists/);
+    const update = { name: "Back", locationId: location.id };
+    expect((await actions.updateScreen(ctx.organizationId, screen.id, update)).error).toMatch(
+      /no longer exists/,
+    );
+    expect((await actions.setScreenBreaks(ctx.organizationId, screen.id, false)).error).toMatch(
+      /no longer exists/,
+    );
+    expect((await actions.regeneratePairingCode(screen.id)).error).toBeTruthy();
+    expect((await find(screen.id)).pairingCode).toBeNull();
+  });
+
+  it("is refused while a Pi is on the screen", async () => {
+    const { screen } = await fixture("rm-pi");
+    await prisma.device.create({ data: { serial: `rm-${screen.id}`, screenId: screen.id } });
+
+    expect((await remove(screen.id)).error).toMatch(/Pi is on this screen/);
+    expect((await find(screen.id)).archivedAt).toBeNull();
+  });
+
+  it("is for managers, on the page's own organization and its own screens", async () => {
+    const { screen } = await fixture("rm-role");
+
+    expect((await remove(screen.id, "another")).error).toMatch(/another organization/);
+    ctx.actor = { kind: "user", userId: "u1", role: "CONTENT_MANAGER" };
+    await expect(remove(screen.id)).rejects.toThrow(/permission/i);
+    await fixture("rm-other");
+    expect((await remove(screen.id)).error).toMatch(/no longer exists/);
+    expect((await find(screen.id)).archivedAt).toBeNull();
+  });
+});
+
+describe("the screen's own page", () => {
+  it("sends a removed screen, or another customer's, back to the list", async () => {
+    const org = await orgOnPlan("own", "GROWTH");
+    const location = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const gone = await prisma.screen.create({
+      data: {
+        organizationId: org.id,
+        locationId: location.id,
+        name: "Gone",
+        archivedAt: new Date(),
+      },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    const { default: ScreenPage } = await import("@/app/(app)/screens/[id]/page");
+
+    for (const id of [gone.id, "no-such-screen"]) {
+      await expect(ScreenPage({ params: Promise.resolve({ id }) })).rejects.toThrow("NEXT_REDIRECT");
+    }
+  });
+});
+
+describe("removal and what depends on it", () => {
+  async function place(prefix: string) {
+    const org = await orgOnPlan(prefix, "GROWTH");
+    const location = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    ctx.actor = { kind: "user", userId: "u1", role: "MANAGER" };
+    const screen = (name: string) =>
+      prisma.screen.create({ data: { organizationId: org.id, locationId: location.id, name } });
+    return { org, location, screen };
+  }
+
+  it("deletes the schedule rules left with nothing to play on, and no other", async () => {
+    const { org, location, screen } = await place("rules");
+    const playlist = await prisma.playlist.create({ data: { organizationId: org.id, name: "Loop" } });
+    const [gone, kept] = [await screen("Gone"), await screen("Kept")];
+    const rule = (screenIds: string[], locationIds: string[] = []) =>
+      prisma.scheduleRule.create({
+        data: {
+          organizationId: org.id,
+          playlistId: playlist.id,
+          daysOfWeek: [1],
+          startMinute: 0,
+          endMinute: 60,
+          screens: { create: screenIds.map((screenId) => ({ organizationId: org.id, screenId })) },
+          locations: {
+            create: locationIds.map((locationId) => ({ organizationId: org.id, locationId })),
+          },
+        },
+      });
+    const only = await rule([gone.id]);
+    const both = await rule([gone.id, kept.id]);
+    const there = await rule([gone.id], [location.id]);
+
+    const { removeScreen } = await import("@/app/(app)/screens/actions");
+    expect(await removeScreen(org.id, gone.id)).toEqual({});
+
+    const left = await prisma.scheduleRule.findMany({ where: { organizationId: org.id } });
+    expect(left.map((r) => r.id).sort()).toEqual([both.id, there.id].sort());
+    expect(left.map((r) => r.id)).not.toContain(only.id);
+  });
+
+  it("adds no screen to a location being removed at that moment", async () => {
+    const { org, location } = await place("race");
+    const { createScreen } = await import("@/app/(app)/screens/actions");
+    const form = new FormData();
+    form.set("name", "Late");
+    form.set("locationId", location.id);
+    let adding!: ReturnType<typeof createScreen>;
+
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.location.update({ where: { id: location.id }, data: { archivedAt: new Date() } });
+        adding = createScreen(form);
+        for (;;) {
+          const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          if (waiting > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      },
+      { timeout: 15_000 },
+    );
+
+    expect((await adding).error).toMatch(/location from your organization/);
+    expect(await prisma.screen.count({ where: { organizationId: org.id } })).toBe(0);
+  });
+});

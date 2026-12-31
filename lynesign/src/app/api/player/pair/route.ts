@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { prisma } from "@/lib/db/root";
 import { newDeviceToken } from "@/lib/pairing";
+import { holdScreen } from "@/lib/removal";
 import { NotFoundError, ValidationError, toProblem } from "@/lib/errors";
 import { withRequestId } from "@/lib/logging";
 
@@ -55,6 +56,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               metadata: { screenId: screen.id },
             },
           });
+        }
+        // One removed just now has a code as good as unknown.
+        if (!(await holdScreen(tx, screen.id))) {
+          throw new NotFoundError("That pairing code was not recognized.");
         }
         await tx.screen.update({
           where: { id: screen.id },

@@ -68,7 +68,7 @@ export function ScreenEditDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Edit ${screen.name}`}>
+        <Button variant="outline" size="sm" aria-label={`Edit ${screen.name}`}>
           Edit
         </Button>
       </DialogTrigger>

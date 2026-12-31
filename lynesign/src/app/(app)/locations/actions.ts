@@ -6,9 +6,11 @@ import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddLocation } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
+import { withOrgTransaction } from "@/lib/db/tenant";
 import { BAD_HOURS, hoursColumn } from "@/lib/hours/column";
 import { placeLocation } from "@/lib/places/location-address";
 import { lookupZip } from "@/lib/places/zips";
+import { deleteRulesWithoutTargets, holdLocation } from "@/lib/removal";
 import { locationSchema } from "@/lib/validation/locations";
 
 /** The form's fields, blanks left out, checked. */
@@ -139,6 +141,57 @@ export async function updateLocation(
     actorType: "USER",
     actorId: ctx.user.id,
     action: "location.update",
+    targetType: "Location",
+    targetId: locationId,
+  });
+
+  revalidatePath("/locations");
+  return {};
+}
+
+
+/**
+ * Removes a location that has no screens: gone from every list, map, campaign and
+ * schedule. It stays in the database for the play history of screens removed
+ * from it. Gated by `requireRole("location.delete")`.
+ */
+export async function removeLocation(
+  pageOrganizationId: string,
+  locationId: string,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("location.delete");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
+
+  const gone = { error: "That location no longer exists." };
+  if (typeof locationId !== "string") return gone;
+
+  const refused = await withOrgTransaction(ctx.organizationId, async (tx) => {
+    // Held before its screens are counted, so that none can arrive meanwhile.
+    if (!(await holdLocation(tx, locationId))) return gone;
+    const screens = await tx.screen.count({ where: { locationId } });
+    if (screens > 0) {
+      return { error: `Move or remove its ${screens} screen${screens === 1 ? "" : "s"} first.` };
+    }
+    await tx.campaignLocation.deleteMany({ where: { locationId } });
+    const rules = await tx.scheduleRuleLocation.findMany({
+      where: { locationId },
+      select: { scheduleRuleId: true },
+    });
+    await tx.scheduleRuleLocation.deleteMany({ where: { locationId } });
+    await deleteRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
+    await tx.frameLocation.deleteMany({ where: { locationId } });
+    await tx.location.update({ where: { id: locationId }, data: { archivedAt: new Date() } });
+    return null;
+  });
+  if (refused) return refused;
+
+  await writeAudit({
+    organizationId: ctx.organizationId,
+    actorType: "USER",
+    actorId: ctx.user.id,
+    action: "location.delete",
     targetType: "Location",
     targetId: locationId,
   });

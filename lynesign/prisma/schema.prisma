@@ -296,6 +296,8 @@ model Location {
   temperatureUnit String?  @db.Char(1)
   /// Working hours, as `Week` in `src/lib/hours/week.ts`. Null runs all day.
   hours           Json?
+  /// When it was removed. Kept for its play history, and otherwise gone.
+  archivedAt      DateTime? @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
 
@@ -338,6 +340,8 @@ model Screen {
   pollIntervalSeconds Int          @default(60)
   orientation         String?
   notes               String?
+  /// When it was removed. Kept for its play history, and otherwise gone.
+  archivedAt         DateTime? @db.Timestamptz(3)
   createdAt           DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime     @updatedAt @db.Timestamptz(3)
 

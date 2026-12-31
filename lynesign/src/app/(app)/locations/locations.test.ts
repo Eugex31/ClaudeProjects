@@ -452,3 +452,54 @@ describe("a location's working hours", () => {
     },
   );
 });
+
+describe("removeLocation", () => {
+  async function remove(id: string) {
+    const { removeLocation } = await import("@/app/(app)/locations/actions");
+    return removeLocation(ctx.organizationId, id);
+  }
+
+  async function place() {
+    const org = await activeOrg();
+    ctx.actor = { kind: "user", userId: "u1", role: "ADMIN" };
+    return prisma.location.create({ data: { organizationId: org.id, name: "Old shop" } });
+  }
+
+  const find = (id: string) => prisma.location.findUniqueOrThrow({ where: { id } });
+
+  it("takes a location with no screens away", async () => {
+    const location = await place();
+
+    expect(await remove(location.id)).toEqual({});
+
+    expect((await find(location.id)).archivedAt).toBeInstanceOf(Date);
+    expect(await forOrg(location.organizationId).location.findMany()).toEqual([]);
+    expect((await remove(location.id)).error).toMatch(/no longer exists/);
+    expect(
+      await prisma.auditLog.findFirst({ where: { action: "location.delete", targetId: location.id } }),
+    ).not.toBeNull();
+  });
+
+  it("waits for its screens to be moved or removed, not counting removed ones", async () => {
+    const location = await place();
+    const screen = await prisma.screen.create({
+      data: { organizationId: location.organizationId, locationId: location.id, name: "Wall" },
+    });
+
+    expect((await remove(location.id)).error).toMatch(/Move or remove its 1 screen first/);
+    expect((await find(location.id)).archivedAt).toBeNull();
+
+    await prisma.screen.update({ where: { id: screen.id }, data: { archivedAt: new Date() } });
+    expect(await remove(location.id)).toEqual({});
+  });
+
+  it("is for administrators, and only of their own locations", async () => {
+    const theirs = await place();
+    await place();
+
+    expect((await remove(theirs.id)).error).toMatch(/no longer exists/);
+    ctx.actor = { kind: "user", userId: "u1", role: "MANAGER" };
+    await expect(remove(theirs.id)).rejects.toThrow(/permission/i);
+    expect((await find(theirs.id)).archivedAt).toBeNull();
+  });
+});

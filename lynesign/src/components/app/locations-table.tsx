@@ -1,7 +1,10 @@
 "use client";
 
+import { removeLocation } from "@/app/(app)/locations/actions";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { LocationForm, type LocationFormValues } from "@/components/app/location-form";
+import { usePageOrganizationId } from "@/components/app/page-organization";
+import { RemoveButton } from "@/components/app/remove-button";
 import type { LocationSummary } from "@/lib/locations/summary";
 
 export type LocationRow = LocationSummary & {
@@ -9,7 +12,22 @@ export type LocationRow = LocationSummary & {
   customer?: string;
   /** What the Edit form starts from. A row without it cannot be edited. */
   values?: LocationFormValues;
+  /** Whether it has Remove. */
+  canRemove?: boolean;
 };
+
+function RemoveLocation({ row }: { row: LocationRow }) {
+  const organizationId = usePageOrganizationId();
+  const screens = `${row.screens} screen${row.screens === 1 ? "" : "s"}`;
+  return (
+    <RemoveButton
+      name={row.name}
+      description="It leaves every list, map, campaign and schedule. Past plays stay in Analytics."
+      blocked={row.screens > 0 ? `Move or remove its ${screens} first.` : undefined}
+      onRemove={() => removeLocation(organizationId, row.id)}
+    />
+  );
+}
 
 /**
  * The one list of locations, for an organization and for the Admin, who also
@@ -53,17 +71,17 @@ export function LocationsTable({ rows }: { rows: LocationRow[] }) {
     { key: "online", header: "Online", sortable: true },
     { key: "offline", header: "Offline", sortable: true },
     { key: "unpaired", header: "Not paired", sortable: true },
-    ...(rows.some((row) => row.values)
+    ...(rows.some((row) => row.values || row.canRemove)
       ? [
           {
             key: "actions",
             header: "",
-            render: (row: LocationRow) =>
-              row.values ? (
-                <div className="flex justify-end">
-                  <LocationForm location={row.values} />
-                </div>
-              ) : null,
+            render: (row: LocationRow) => (
+              <div className="flex justify-end">
+                {row.values ? <LocationForm location={row.values} /> : null}
+                {row.canRemove ? <RemoveLocation row={row} /> : null}
+              </div>
+            ),
           },
         ]
       : []),

@@ -24,7 +24,7 @@ export async function authenticateDevice(req: NextRequest): Promise<Screen> {
   }
 
   const screen = await prisma.screen.findUnique({
-    where: { deviceTokenHash: hashDeviceToken(token) },
+    where: { deviceTokenHash: hashDeviceToken(token), archivedAt: null },
   });
   if (!screen) {
     throw new UnauthorizedError("That device token was not recognized.");

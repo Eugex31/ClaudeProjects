@@ -12,6 +12,7 @@ import { writeAudit } from "@/lib/audit";
 import { realTimeZone } from "@/lib/devices/timing";
 import { BAD_HOURS, hoursColumn, NO_CLOCK } from "@/lib/hours/column";
 import { generatePairingCode } from "@/lib/pairing";
+import { deleteRulesWithoutTargets, holdLocation, holdScreen } from "@/lib/removal";
 import { screenSchema } from "@/lib/validation/screens";
 import { setScreenContentSourceSchema } from "@/lib/validation/canvas";
 
@@ -59,29 +60,29 @@ export async function createScreen(
     throw err;
   }
 
+  // The location is held, so that it cannot be removed as the screen is put in it.
+  const add = () =>
+    withOrgTransaction(ctx.organizationId, async (tx) => {
+      if (!(await holdLocation(tx, locationId))) return null;
+      return tx.screen.create({
+        data: {
+          organizationId: ctx.organizationId,
+          name,
+          locationId,
+          status: "UNPAIRED",
+          pairingCode: generatePairingCode(),
+        },
+      });
+    });
+
   let created;
   try {
-    created = await ctx.db.screen.create({
-      data: {
-        organizationId: ctx.organizationId,
-        name,
-        locationId,
-        status: "UNPAIRED",
-        pairingCode: generatePairingCode(),
-      },
-    });
+    created = await add();
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
-    created = await ctx.db.screen.create({
-      data: {
-        organizationId: ctx.organizationId,
-        name,
-        locationId,
-        status: "UNPAIRED",
-        pairingCode: generatePairingCode(),
-      },
-    });
+    created = await add();
   }
+  if (!created) return { error: "Choose a location from your organization." };
 
   await writeAudit({
     organizationId: ctx.organizationId,
@@ -118,15 +119,15 @@ export async function updateScreen(
   }
   const { name, locationId } = parsed.data;
 
-  const location = await ctx.db.location.findUnique({ where: { id: locationId } });
-  if (!location) {
-    return { error: "Choose a location from your organization." };
-  }
-
-  const { count } = await ctx.db.screen.updateMany({
-    where: { id: screenId },
-    data: { name, locationId },
+  const count = await withOrgTransaction(ctx.organizationId, async (tx) => {
+    if (!(await holdLocation(tx, locationId))) return null;
+    const moved = await tx.screen.updateMany({
+      where: { id: screenId },
+      data: { name, locationId },
+    });
+    return moved.count;
   });
+  if (count === null) return { error: "Choose a location from your organization." };
   if (count === 0) return gone;
 
   await writeAudit({
@@ -134,6 +135,70 @@ export async function updateScreen(
     actorType: "USER",
     actorId: ctx.user.id,
     action: "screen.update",
+    targetType: "Screen",
+    targetId: screenId,
+  });
+
+  revalidatePath("/screens");
+  revalidatePath("/locations");
+  return {};
+}
+
+/**
+ * Removes a screen: gone from every list, campaign and schedule, its player
+ * disconnected and its place in the plan free. What it played stays in Analytics.
+ * Gated by `requireRole("screen.delete")`. A screen with a LyneSign Pi on it
+ * stays: the Pi is LyneSign's to move.
+ */
+export async function removeScreen(
+  pageOrganizationId: string,
+  screenId: string,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.delete");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
+
+  const gone = { error: "That screen no longer exists." };
+  if (typeof screenId !== "string") return gone;
+
+  const refused = await withOrgTransaction(ctx.organizationId, async (tx) => {
+    // Held before the Pi is looked for, so that none can arrive meanwhile.
+    if (!(await holdScreen(tx, screenId))) return gone;
+    const screen = await tx.screen.findUniqueOrThrow({
+      where: { id: screenId },
+      select: { device: { select: { id: true } } },
+    });
+    if (screen.device) {
+      return { error: "A LyneSign Pi is on this screen. Ask LyneSign to move it first." };
+    }
+    await tx.campaignScreen.deleteMany({ where: { screenId } });
+    const rules = await tx.scheduleRuleScreen.findMany({
+      where: { screenId },
+      select: { scheduleRuleId: true },
+    });
+    await tx.scheduleRuleScreen.deleteMany({ where: { screenId } });
+    await deleteRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
+    await tx.screen.update({
+      where: { id: screenId },
+      data: {
+        archivedAt: new Date(),
+        status: "UNPAIRED",
+        deviceTokenHash: null,
+        pairingCode: null,
+        playlistId: null,
+        canvasId: null,
+      },
+    });
+    return null;
+  });
+  if (refused) return refused;
+
+  await writeAudit({
+    organizationId: ctx.organizationId,
+    actorType: "USER",
+    actorId: ctx.user.id,
+    action: "screen.delete",
     targetType: "Screen",
     targetId: screenId,
   });

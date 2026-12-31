@@ -26,6 +26,7 @@ import type {
 import { PlanLimitError } from "@/lib/errors";
 import { generateLicenseCode, hashDeviceToken, newDeviceToken, normalizeCode } from "@/lib/pairing";
 import { assertCanAddScreen } from "@/lib/plan-limits";
+import { holdLocation, holdScreen } from "@/lib/removal";
 import { DEVICE_COMMANDS, deviceDetailsSchema } from "@/lib/validation/devices";
 import { screenSchema } from "@/lib/validation/screens";
 import { BAD_HOURS, hoursColumn, NO_CLOCK } from "@/lib/hours/column";
@@ -78,7 +79,7 @@ export async function screenFor(
   if (input.screenId !== undefined) {
     if (typeof input.screenId !== "string") return { error: NO_SCREEN };
     const screen = await prisma.screen.findUnique({
-      where: { id: input.screenId },
+      where: { id: input.screenId, archivedAt: null },
       select: { id: true, location: { select: { timeZone: true } } },
     });
     if (!screen) return { error: NO_SCREEN };
@@ -88,7 +89,7 @@ export async function screenFor(
 
   if (typeof input.locationId !== "string") return { error: NO_LOCATION };
   const location = await prisma.location.findUnique({
-    where: { id: input.locationId },
+    where: { id: input.locationId, archivedAt: null },
     select: { id: true, organizationId: true, timeZone: true },
   });
   if (!location) return { error: NO_LOCATION };
@@ -107,6 +108,7 @@ export async function screenFor(
   }
 
   return prisma.$transaction(async (tx) => {
+    if (!(await holdLocation(tx, location.id))) return { error: NO_LOCATION };
     // No pairing code: the Pi is sent this screen's token when it checks in.
     const screen = await tx.screen.create({
       data: { organizationId, locationId: location.id, name },
@@ -169,18 +171,23 @@ export async function listLicenseCodes(): Promise<LicenseCodeRow[]> {
       screen: {
         select: {
           name: true,
+          archivedAt: true,
           location: { select: { name: true } },
           organization: { select: { name: true } },
         },
       },
     },
   });
-  return codes.map(({ screen, ...code }) => ({
-    ...code,
-    customer: screen?.organization.name ?? null,
-    location: screen?.location.name ?? null,
-    screen: screen?.name ?? null,
-  }));
+  return codes.map(({ screen, ...code }) => {
+    // A code made for a screen since removed is now for no screen.
+    const target = screen?.archivedAt ? null : screen;
+    return {
+      ...code,
+      customer: target?.organization.name ?? null,
+      location: target?.location.name ?? null,
+      screen: target?.name ?? null,
+    };
+  });
 }
 
 /** Stops an unused code from being used. */
@@ -236,7 +243,14 @@ export async function enrolDevice({
           select: { id: true },
         })
       : null;
-    const screenId = paired?.id ?? license.screenId;
+    // A screen removed since the code was made is nobody's to play.
+    const wanted = license.screenId
+      ? await tx.screen.findUnique({
+          where: { id: license.screenId, archivedAt: null },
+          select: { id: true },
+        })
+      : null;
+    const screenId = paired?.id ?? wanted?.id ?? null;
     // The condition names the screen, so a Pi just moved elsewhere keeps its new one.
     const [holder] = screenId
       ? await tx.device.updateManyAndReturn({
@@ -259,11 +273,18 @@ export async function enrolDevice({
       screenTokenHash: paired ? screenTokenHash : null,
       ...(screenId && { screenId }),
     };
-    const device = await tx.device.upsert({
+    let device = await tx.device.upsert({
       where: { serial },
       create: { serial, ...data },
       update: data,
     });
+    // After the Pi rows (lock order). A screen removed just now is nobody's to play.
+    if (screenId && !(await holdScreen(tx, screenId))) {
+      device = await tx.device.update({
+        where: { id: device.id },
+        data: { screenId: null, screenTokenHash: null },
+      });
+    }
     await tx.licenseCode.update({ where: { id: license.id }, data: { deviceId: device.id } });
     await record(tx, { type: "SYSTEM", id: device.id }, "device.enrol", "Device", device.id, {
       serial,
@@ -481,17 +502,19 @@ export async function deviceDetail(id: string): Promise<DeviceDetail | null> {
 export async function listTargets(): Promise<TargetCustomer[]> {
   await requirePlatform("devices.manage");
   const customers = await prisma.organization.findMany({
-    where: { locations: { some: {} } },
+    where: { locations: { some: { archivedAt: null } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
       id: true,
       name: true,
       locations: {
+        where: { archivedAt: null },
         orderBy: [{ name: "asc" }, { id: "asc" }],
         select: {
           id: true,
           name: true,
           screens: {
+            where: { archivedAt: null },
             orderBy: [{ name: "asc" }, { id: "asc" }],
             select: { id: true, name: true, device: { select: { serial: true, tag: true } } },
           },
@@ -545,6 +568,9 @@ async function endToken(
   return count > 0;
 }
 
+/** The screen was removed between being chosen and being given. */
+class ScreenRemoved extends Error {}
+
 /**
  * Gives a Pi a screen, existing or new. The screen's token is left alone: the Pi
  * replaces it when it next checks in, so a player paired with the screen's code
@@ -596,6 +622,8 @@ export async function assignDevice(
               select: { id: true, serial: true },
             })
           : [];
+      // After the Pi rows (lock order). Thrown, so that no Pi is moved for nothing.
+      if (!(await holdScreen(tx, screenId))) throw new ScreenRemoved();
       await tx.device.update({ where: { id }, data: { screenId } });
       await endToken(tx, device, screenId);
 
@@ -613,6 +641,7 @@ export async function assignDevice(
       return {};
     });
   } catch (err) {
+    if (err instanceof ScreenRemoved) return { error: NO_SCREEN };
     // Two Pis given the same screen at once: the database lets one have it.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return { error: "That screen was just given to another Pi. Try again." };

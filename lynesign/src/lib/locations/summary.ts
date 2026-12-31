@@ -12,6 +12,7 @@ import { isScreenOnline } from "@/lib/screens/status";
 
 /** Every screen of the location, with what tells whether it is online. */
 export const SUMMARY_SCREENS = {
+  where: { archivedAt: null },
   orderBy: [{ name: "asc" }, { id: "asc" }],
   select: {
     id: true,

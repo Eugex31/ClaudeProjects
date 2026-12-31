@@ -86,3 +86,23 @@ describe("listMapLocations", () => {
     await expect(listMapLocations(NOW)).rejects.toThrow();
   });
 });
+
+describe("what was removed", () => {
+  it("is neither listed nor counted", async () => {
+    platformRole = "SUPPORT";
+    const { org } = await makeOrg();
+    const archivedAt = new Date();
+    const open = await prisma.location.create({ data: { organizationId: org.id, name: "Open" } });
+    const shut = await prisma.location.create({
+      data: { organizationId: org.id, name: "Shut", archivedAt },
+    });
+    await prisma.screen.create({
+      data: { organizationId: org.id, locationId: open.id, name: "Gone", archivedAt },
+    });
+
+    const listed = await listMapLocations(NOW);
+
+    expect(listed.find((l) => l.id === open.id)).toMatchObject({ screens: 0 });
+    expect(listed.find((l) => l.id === shut.id)).toBeUndefined();
+  });
+});

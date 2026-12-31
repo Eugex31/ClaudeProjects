@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db/root";
  *
  *  1. APP LAYER. A Prisma Client `$extends` query extension bound to one
  *     organization rewrites every operation on a tenant-scoped model:
- *     `organizationId` is merged into `where`, injected into `create` data, and
+ *     a removed screen or location is filtered out, `organizationId` is merged into `where`, injected into `create` data, and
  *     any caller-supplied value naming a *different* organization is rejected
  *     outright rather than silently rewritten. Operations it does not know how
  *     to scope throw instead of running unscoped.
@@ -140,6 +140,20 @@ function mergeWhere(where: unknown, organizationId: string, at: string): Args {
   return { ...where, organizationId };
 }
 
+/**
+ * A removed screen or location stays in the database for its play history and is
+ * otherwise gone: reads and changes here do not find it, unless `archivedAt` is
+ * asked for. Deletes still reach it. Nested includes are not rewritten, so a
+ * list of a location's screens filters for itself.
+ */
+const REMOVABLE_MODELS = new Set(["screen", "location"]);
+
+function presentOnly(model: string, operation: string, where: Args): Args {
+  if (!REMOVABLE_MODELS.has(model.toLowerCase())) return where;
+  if (operation.startsWith("delete") || "archivedAt" in where) return where;
+  return { ...where, archivedAt: null };
+}
+
 /** Reject a row that reaches for another org, then stamp it with the bound one. */
 function injectRow(row: unknown, organizationId: string, at: string): Args {
   if (row !== undefined && row !== null && !isPlainObject(row)) {
@@ -195,13 +209,15 @@ function scopeArgs(organizationId: string, model: string, operation: string, raw
       update: guardUpdateData(args.update, organizationId, at),
     };
   }
+  const scoped = () =>
+    presentOnly(model, operation, mergeWhere(args.where, organizationId, at));
   if (WHERE_OPERATIONS.has(operation)) {
-    return { ...args, where: mergeWhere(args.where, organizationId, at) };
+    return { ...args, where: scoped() };
   }
   if (WHERE_AND_DATA_OPERATIONS.has(operation)) {
     return {
       ...args,
-      where: mergeWhere(args.where, organizationId, at),
+      where: scoped(),
       data: guardUpdateData(args.data, organizationId, at),
     };
   }

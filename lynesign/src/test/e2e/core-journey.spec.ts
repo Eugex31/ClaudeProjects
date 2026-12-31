@@ -45,6 +45,9 @@ test("register, add a location and screen, pair it, and see it online", async ({
   await page.goto("/locations");
   await page.getByRole("button", { name: /add location/i }).first().click();
   await page.getByLabel("Name", { exact: true }).fill("Head Office");
+  await page.getByLabel("ZIP code").fill("77074");
+  await page.getByLabel("City").fill("Houston");
+  await page.getByLabel("State").selectOption({ label: "Texas" });
   await page.getByRole("button", { name: /create location/i }).click();
   await expect(page.getByRole("cell", { name: "Head Office", exact: true })).toBeVisible();
 

@@ -1198,3 +1198,55 @@ describe("saveDeviceHours", () => {
     );
   });
 });
+
+describe("removed screens and locations", () => {
+  const removed = { archivedAt: new Date() };
+
+  it("are not offered, and cannot be given a Pi", async () => {
+    const at = await customer();
+    const gone = await screen(at, "Gone");
+    await prisma.screen.update({ where: { id: gone.id }, data: removed });
+    const closed = await prisma.location.create({
+      data: { organizationId: at.org.id, name: "Closed", ...removed },
+    });
+
+    const offered = (await listTargets()).find((c) => c.id === at.org.id)!.locations;
+    expect(offered.map((l) => [l.name, l.screens])).toEqual([["Lobby", []]]);
+    expect(await screenFor({ screenId: gone.id })).toHaveProperty("error");
+    expect(await screenFor({ locationId: closed.id, name: "New" })).toHaveProperty("error");
+  });
+
+  it("leave a Pi enrolled with a code for a removed screen unassigned", async () => {
+    const wanted = await screen(await customer(), "Wanted");
+    const made = await createLicenseCode({ screenId: wanted.id });
+    if (!("code" in made)) throw new Error(made.error);
+    await prisma.screen.update({ where: { id: wanted.id }, data: removed });
+
+    await enrolDevice({ code: made.code, serial: "pi-late", screenToken: null });
+
+    const pi = await prisma.device.findUniqueOrThrow({ where: { serial: "pi-late" } });
+    expect(pi.screenId).toBeNull();
+  });
+});
+
+describe("removed screens in the Admin's lists", () => {
+  it("shows a code for one as being for no screen", async () => {
+    const wanted = await screen(await customer(), "Wanted");
+    await createLicenseCode({ screenId: wanted.id });
+    await prisma.screen.update({ where: { id: wanted.id }, data: { archivedAt: new Date() } });
+
+    const [code] = await listLicenseCodes();
+
+    expect(code).toMatchObject({ customer: null, location: null, screen: null });
+  });
+
+  it("leaves out a customer whose locations are all removed", async () => {
+    const at = await customer();
+    await prisma.location.update({
+      where: { id: at.location.id },
+      data: { archivedAt: new Date() },
+    });
+
+    expect((await listTargets()).find((c) => c.id === at.org.id)).toBeUndefined();
+  });
+});

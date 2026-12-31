@@ -29,8 +29,10 @@ export default async function LocationsPage() {
 
   const now = new Date();
   const canEdit = can(ctx.actor, "location.update");
+  const canRemove = can(ctx.actor, "location.delete");
   const rows: LocationRow[] = locations.map((location) => ({
     ...summarizeLocation(location, now),
+    canRemove,
     values: canEdit
       ? {
           id: location.id,

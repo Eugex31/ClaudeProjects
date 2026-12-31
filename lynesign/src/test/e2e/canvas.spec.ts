@@ -202,7 +202,8 @@ test("sign in, author a canvas, point a screen at it, and sync it to a player", 
 
   // --- Point the screen at the new canvas from /screens ----------------
   await page.goto("/screens");
-  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByRole("link", { name: "Canvas Screen", exact: true }).click();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
   const sourceDialog = page.getByRole("dialog");
   await expect(
     sourceDialog.getByRole("heading", { name: "Content source" }),

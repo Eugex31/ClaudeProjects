@@ -12,6 +12,7 @@ import type { MapLocation } from "@/lib/map/types";
 export async function listMapLocations(now: Date = new Date()): Promise<MapLocation[]> {
   await requirePlatform("devices.view");
   const locations = await prisma.location.findMany({
+    where: { archivedAt: null },
     orderBy: [{ organization: { name: "asc" } }, { name: "asc" }, { id: "asc" }],
     include: { organization: { select: { name: true } }, screens: SUMMARY_SCREENS },
   });

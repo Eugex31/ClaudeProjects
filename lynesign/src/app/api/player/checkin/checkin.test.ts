@@ -457,3 +457,15 @@ describe("checkIn with a device that has changed since it was read", () => {
     expect(await tokenHash(before.id)).toBeNull();
   });
 });
+
+describe("a Pi left on a removed screen", () => {
+  it("is not given the screen", async () => {
+    const screen = await addScreen();
+    await prisma.screen.update({ where: { id: screen.id }, data: { archivedAt: new Date() } });
+    await addDevice({ screenId: screen.id });
+
+    expect((await reply()).screen.kind).not.toBe("use");
+    const after = await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } });
+    expect(after.deviceTokenHash).toBeNull();
+  });
+});

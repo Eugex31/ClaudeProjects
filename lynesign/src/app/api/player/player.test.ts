@@ -189,3 +189,44 @@ describe("player protocol", () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe("a removed screen", () => {
+  async function plainScreen(data: { deviceTokenHash?: string; archivedAt?: Date } = {}) {
+    const { screen, device } = await heldScreen();
+    await prisma.device.delete({ where: { id: device.id } });
+    return prisma.screen.update({ where: { id: screen.id }, data });
+  }
+
+  it("is not paired by a code that was being used as it was removed", async () => {
+    const screen = await plainScreen();
+    let pairing!: Promise<Response>;
+
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.screen.update({ where: { id: screen.id }, data: { archivedAt: new Date() } });
+        pairing = pairWith(screen.pairingCode!);
+        await somethingWaits();
+      },
+      { timeout: 15_000 },
+    );
+
+    expect((await pairing).status).toBe(404);
+    const after = await prisma.screen.findUniqueOrThrow({ where: { id: screen.id } });
+    expect(after.deviceTokenHash).toBeNull();
+  });
+
+  it("is not answered to a player still holding its token", async () => {
+    const token = `token-${randomUUID()}`;
+    await plainScreen({ deviceTokenHash: hashDeviceToken(token), archivedAt: new Date() });
+    const { POST: heartbeat } = await import("@/app/api/player/heartbeat/route");
+
+    const res = await heartbeat(
+      new NextRequest("http://x/api/player/heartbeat", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+
+    expect(res.status).toBe(401);
+  });
+});

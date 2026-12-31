@@ -36,7 +36,7 @@ async function assertUnder(
 
 export async function assertCanAddScreen(organizationId: string): Promise<void> {
   const plan = await getPlanForOrg(organizationId);
-  await assertUnder(plan.maxScreens, () => prisma.screen.count({ where: { organizationId } }), "screens");
+  await assertUnder(plan.maxScreens, () => prisma.screen.count({ where: { organizationId, archivedAt: null } }), "screens");
 }
 
 /**
@@ -68,7 +68,7 @@ export async function assertCanAddLocation(organizationId: string): Promise<void
   const plan = await getPlanForOrg(organizationId);
   await assertUnder(
     plan.maxLocations,
-    () => prisma.location.count({ where: { organizationId } }),
+    () => prisma.location.count({ where: { organizationId, archivedAt: null } }),
     "locations",
   );
 }
@@ -122,9 +122,9 @@ export async function getUsageSummary(organizationId: string): Promise<{
 }> {
   const plan = await getPlanForOrg(organizationId);
   const [screens, users, locations, storage] = await Promise.all([
-    prisma.screen.count({ where: { organizationId } }),
+    prisma.screen.count({ where: { organizationId, archivedAt: null } }),
     prisma.membership.count({ where: { organizationId, status: "ACTIVE" } }),
-    prisma.location.count({ where: { organizationId } }),
+    prisma.location.count({ where: { organizationId, archivedAt: null } }),
     getStorageUsage(organizationId),
   ]);
   return {

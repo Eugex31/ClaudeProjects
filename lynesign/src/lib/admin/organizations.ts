@@ -62,7 +62,7 @@ async function loadRows(
       include: { subscription: { include: { plan: true } } },
     }),
     prisma.screen.findMany({
-      where: scope,
+      where: { ...scope, archivedAt: null },
       select: {
         organizationId: true,
         status: true,
