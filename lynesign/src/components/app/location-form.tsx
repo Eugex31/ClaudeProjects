@@ -22,19 +22,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Week } from "@/lib/hours/week";
 
-const SELECT_CLASS =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
-
-export interface LocationFormParent {
-  id: string;
-  name: string;
-}
-
 /** The location being edited, as the form fills it in. */
 export interface LocationFormValues {
   id: string;
   name: string;
-  parentId: string | null;
   addressLine1: string | null;
   postalCode: string | null;
   city: string | null;
@@ -46,7 +37,6 @@ export interface LocationFormValues {
 }
 
 export interface LocationFormProps {
-  parents: LocationFormParent[];
   /** Edits this location. Without it the form creates one. */
   location?: LocationFormValues;
   triggerLabel?: string;
@@ -60,7 +50,6 @@ export interface LocationFormProps {
  * and as a toast, and a success closes the dialog and lets the page revalidate.
  */
 export function LocationForm({
-  parents,
   location,
   triggerLabel = "Add location",
   triggerVariant = "default",
@@ -135,25 +124,6 @@ export function LocationForm({
               required
               autoFocus
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="location-parent">Parent location</Label>
-            <select
-              id="location-parent"
-              name="parentId"
-              defaultValue={location?.parentId ?? ""}
-              className={SELECT_CLASS}
-            >
-              <option value="">None</option>
-              {parents
-                .filter((parent) => parent.id !== location?.id)
-                .map((parent) => (
-                  <option key={parent.id} value={parent.id}>
-                    {parent.name}
-                  </option>
-                ))}
-            </select>
           </div>
 
           <LocationAddressFields location={location} />

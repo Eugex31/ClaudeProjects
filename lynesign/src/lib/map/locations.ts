@@ -18,6 +18,17 @@ export const MAP_SCREENS = {
 
 type Located = Prisma.LocationGetPayload<{ include: { screens: typeof MAP_SCREENS } }>;
 
+/** The street, city, state and ZIP code on one line, or "" for none of them. */
+export function addressOf({
+  addressLine1,
+  city,
+  region,
+  postalCode,
+}: Pick<Located, "addressLine1" | "city" | "region" | "postalCode">): string {
+  const stateAndZip = [region, postalCode].filter(Boolean).join(" ");
+  return [addressLine1, city, stateAndZip].filter(Boolean).join(", ");
+}
+
 export function toMapLocation(location: Located, now: Date): MapLocation {
   const screens = location.screens.map((screen) => ({
     id: screen.id,
@@ -28,11 +39,10 @@ export function toMapLocation(location: Located, now: Date): MapLocation {
       : "never",
   }));
   const online = screens.filter((screen) => screen.online).length;
-  const region = [location.region, location.postalCode].filter(Boolean).join(" ");
   return {
     id: location.id,
     name: location.name,
-    address: [location.addressLine1, location.city, region].filter(Boolean).join(", "),
+    address: addressOf(location),
     latitude: location.latitude,
     longitude: location.longitude,
     online,

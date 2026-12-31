@@ -61,27 +61,6 @@ describe("createLocation", () => {
     expect((await createLocation(ctx.organizationId, fd)).error).toMatch(/plan allows 1 location/);
   });
 
-  it("rejects a parentId from another organization and creates nothing", async () => {
-    const other = await prisma.organization.create({ data: { name: "Other", slug: `other-${Date.now()}` } });
-    await prisma.subscription.create({ data: { organizationId: other.id, planKey: "GROWTH" } });
-    const foreignParent = await prisma.location.create({
-      data: { organizationId: other.id, name: "Foreign HQ" },
-    });
-
-    const org = await prisma.organization.create({ data: { name: "Mine", slug: `mine-${Date.now()}` } });
-    await prisma.subscription.create({ data: { organizationId: org.id, planKey: "GROWTH" } });
-    ctx.organizationId = org.id;
-    ctx.db = forOrg(org.id);
-
-    const { createLocation } = await import("@/app/(app)/locations/actions");
-    const fd = new FormData();
-    fd.set("name", "Child Store");
-    fd.set("parentId", foreignParent.id);
-    const res = await createLocation(ctx.organizationId, fd);
-
-    expect(res.error).toBeTruthy();
-    expect(await prisma.location.count({ where: { organizationId: org.id } })).toBe(0);
-  });
 });
 
 /** A fresh organization on a plan with room, made the caller's active one. */
@@ -302,39 +281,25 @@ describe("updateLocation", () => {
     });
   });
 
-  it("sets and removes the parent", async () => {
+  // Parent location is gone from the form: what was saved is not wiped by it.
+  it("leaves a saved parent as it was", async () => {
     await activeOrg();
     const parent = await created({ name: "HQ" });
     const child = await created({ name: "Store" });
+    await prisma.location.update({ where: { id: child.id }, data: { parentId: parent.id } });
 
-    expect(await update(child.id, { name: "Store", parentId: parent.id })).toEqual({});
-    expect((await find(child.id)).parentId).toBe(parent.id);
-    expect(await update(child.id, { name: "Store", parentId: "" })).toEqual({});
-    expect((await find(child.id)).parentId).toBeNull();
+    expect(await update(child.id, { name: "Shop" })).toEqual({});
+
+    expect(await find(child.id)).toMatchObject({ name: "Shop", parentId: parent.id });
   });
 
-  it("refuses a parent that is itself or its own descendant", async () => {
-    await activeOrg();
-    const top = await created({ name: "Top" });
-    const middle = await created({ name: "Middle", parentId: top.id });
-    const bottom = await created({ name: "Bottom", parentId: middle.id });
-
-    for (const parentId of [top.id, middle.id, bottom.id]) {
-      expect((await update(top.id, { name: "Moved", parentId })).error).toMatch(/inside itself/);
-    }
-    expect(await find(top.id)).toMatchObject({ name: "Top", parentId: null });
-  });
-
-  it("refuses another organization's location and parent", async () => {
+  it("refuses another organization's location", async () => {
     await activeOrg();
     const foreign = await created({ name: "Foreign" });
     await activeOrg();
-    const mine = await created({ name: "Mine" });
 
     expect((await update(foreign.id, { name: "Hijacked" })).error).toBeTruthy();
-    expect((await update(mine.id, { name: "Mine", parentId: foreign.id })).error).toBeTruthy();
     expect((await find(foreign.id)).name).toBe("Foreign");
-    expect((await find(mine.id)).parentId).toBeNull();
   });
 
   it("refuses a page drawn for another organization", async () => {
@@ -357,7 +322,9 @@ describe("updateLocation", () => {
 });
 
 describe("the Locations page", () => {
-  type TableProps = { rows: Array<{ name: string; weather: string }>; canEdit: boolean };
+  type TableProps = {
+    rows: Array<{ name: string; warning: string | null; values?: unknown }>;
+  };
 
   async function table() {
     const { default: LocationsPage } = await import("@/app/(app)/locations/page");
@@ -365,20 +332,44 @@ describe("the Locations page", () => {
     return page.props.children[1].props;
   }
 
-  it("says where each location's weather is for, and who may edit", async () => {
+  it("shows the address, hours and screens of each location, and who may edit", async () => {
+    const org = await activeOrg();
+    await created({ ...winterHaven, name: "A" });
+    const a = await prisma.location.findFirstOrThrow({ where: { organizationId: org.id } });
+    const screen = (name: string, data: object) =>
+      prisma.screen.create({
+        data: { organizationId: org.id, locationId: a.id, name, ...data },
+      });
+    await screen("On", { status: "ONLINE", deviceTokenHash: `${a.id}-on`, lastSeenAt: new Date() });
+    await screen("Off", { status: "OFFLINE", deviceTokenHash: `${a.id}-off` });
+    await screen("Spare", {});
+
+    expect((await table()).rows).toMatchObject([
+      {
+        name: "A",
+        address: expect.stringContaining(winterHaven.city),
+        warning: null,
+        hours: "All day",
+        screens: 3,
+        online: 1,
+        offline: 1,
+        unpaired: 1,
+        values: { id: a.id },
+      },
+    ]);
+  });
+
+  it("warns where there is no weather, and lets only an editor edit", async () => {
     await activeOrg();
     await created({ ...winterHaven, name: "A" });
     await created({ name: "B" });
 
-    expect(await table()).toMatchObject({
-      canEdit: true,
-      rows: [
-        { name: "A", weather: "Winter Haven, FL" },
-        { name: "B", weather: "No weather: add a city and state" },
-      ],
-    });
+    expect((await table()).rows).toMatchObject([
+      { name: "A", warning: null },
+      { name: "B", warning: "No weather: add a city and state", address: "No address" },
+    ]);
     ctx.actor = { kind: "user", userId: "u1", role: "VIEWER" };
-    expect((await table()).canEdit).toBe(false);
+    expect((await table()).rows.map((row) => row.values)).toEqual([undefined, undefined]);
   });
 
   // Rows from before ZIP codes were asked for, or from an import.
@@ -389,7 +380,7 @@ describe("the Locations page", () => {
     await prisma.location.create({ data: { organizationId, name: "B", city: "Winter Haven" } });
     await prisma.location.create({ data: { organizationId, name: "C", region: "FL" } });
 
-    expect((await table()).rows.map((row) => row.weather)).toEqual([
+    expect((await table()).rows.map((row) => row.warning)).toEqual([
       "No weather: Nowhereville, FL was not found. Try a nearby city",
       "No weather: add a city and state",
       "No weather: add a city and state",
@@ -403,8 +394,8 @@ describe("the Locations page", () => {
     await prisma.location.create({ data: { ...data, name: "A" } });
     await prisma.location.create({ data: { ...data, name: "B", countryCode: "CA" } });
 
-    expect((await table()).rows.map((row) => row.weather)).toEqual([
-      "Fort Myers, FL",
+    expect((await table()).rows.map((row) => row.warning)).toEqual([
+      null,
       "No weather: Ft Myers, fl was not found. Try a nearby city",
     ]);
   });

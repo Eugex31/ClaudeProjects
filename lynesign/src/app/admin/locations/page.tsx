@@ -1,27 +1,15 @@
 import { MapPin } from "lucide-react";
 
-import { listMapLocations } from "@/lib/platform/map";
+import { listAdminLocations } from "@/lib/platform/map";
 import { EmptyState } from "@/components/app/empty-state";
+import { LocationsTable } from "@/components/app/locations-table";
 import { PageHeader } from "@/components/app/page-header";
-
-import { AdminLocationsTable } from "./locations-table";
 
 export const metadata = { title: "Locations" };
 
 /** Every organization's locations and where they are. */
 export default async function AdminLocationsPage() {
-  const locations = await listMapLocations();
-  const rows = locations
-    .map((location) => ({
-      id: location.id,
-      customer: location.customer ?? "",
-      name: location.name,
-      address: location.address || "No address",
-      screens: location.screens.length,
-      online: location.online,
-      offline: location.offline,
-    }))
-    .sort((a, b) => a.customer.localeCompare(b.customer) || a.name.localeCompare(b.name));
+  const rows = await listAdminLocations();
 
   return (
     <div className="space-y-6">
@@ -36,7 +24,7 @@ export default async function AdminLocationsPage() {
           description="Locations appear here as organizations add them."
         />
       ) : (
-        <AdminLocationsTable rows={rows} />
+        <LocationsTable rows={rows} />
       )}
     </div>
   );

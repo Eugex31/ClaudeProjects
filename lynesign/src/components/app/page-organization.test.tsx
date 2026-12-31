@@ -68,7 +68,7 @@ describe("a form drawn for an organization", () => {
     ],
     ["new playlist", <NewPlaylistDialog key="d" />, { Name: "Lobby" }, createPlaylist],
     ["new canvas", <NewCanvasDialog key="d" />, { Name: "Wall" }, createCanvas],
-    ["location", <LocationForm key="d" parents={[]} />, { Name: "Lobby" }, createLocation],
+    ["location", <LocationForm key="d" />, { Name: "Lobby" }, createLocation],
     ["invitation", <InviteMemberDialog key="d" />, { Email: "new@example.test" }, inviteMember],
   ])("%s sends it with the submission", async (_name, dialog, fields, action) => {
     await submit(dialog, fields);
@@ -92,17 +92,12 @@ describe("the form that edits a location", () => {
       locale: "en-US",
       hours: null,
     };
-    const parents = [
-      { id: "l1", name: "Lobby" },
-      { id: "l2", name: "HQ" },
-    ];
-    await submit(<LocationForm parents={parents} location={location} />, {});
+    await submit(<LocationForm location={location} />, {});
 
     const [[organizationId, locationId, sent]] = vi.mocked(updateLocation).mock.calls;
     expect([organizationId, locationId]).toEqual(["o1", "l1"]);
     expect(Object.fromEntries(sent)).toEqual({
       name: "Lobby",
-      parentId: "",
       addressLine1: "",
       postalCode: "33880",
       city: "Winter Haven",

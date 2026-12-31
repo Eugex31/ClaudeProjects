@@ -2,36 +2,14 @@ import { MapPin } from "lucide-react";
 
 import { requireOrg } from "@/lib/auth/context";
 import { can } from "@/lib/rbac/can";
-import { lookupPlace } from "@/lib/places";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { LocationForm } from "@/components/app/location-form";
+import { LocationsTable, type LocationRow } from "@/components/app/locations-table";
 import { parseWeek } from "@/lib/hours/week";
-
-import { LocationsTable, type LocationRow } from "./locations-table";
+import { SUMMARY_SCREENS, summarizeLocation } from "@/lib/locations/summary";
 
 export const metadata = { title: "Locations" };
-
-/** The place a location's weather is for, or why it has none. */
-function weatherOf({
-  matchedPlace,
-  city,
-  region,
-  countryCode,
-}: {
-  matchedPlace: string | null;
-  city: string | null;
-  region: string | null;
-  countryCode: string | null;
-}): string {
-  if (matchedPlace) return matchedPlace;
-  if (!city || !region) return "No weather: add a city and state";
-  // A row saved before matching, or imported, is not looked up until a screen
-  // there asks for weather.
-  const inUs = countryCode === null || countryCode === "US";
-  const match = inUs ? lookupPlace(city, region) : null;
-  return match?.label ?? `No weather: ${city}, ${region} was not found. Try a nearby city`;
-}
 
 /**
  * Locations list for the active organization. Reads through the tenant facade,
@@ -45,37 +23,27 @@ export default async function LocationsPage() {
 
   const locations = await ctx.db.location.findMany({
     orderBy: { name: "asc" },
-    include: {
-      parent: { select: { name: true } },
-      _count: { select: { screens: true } },
-    },
+    include: { screens: SUMMARY_SCREENS },
   });
 
+  const now = new Date();
+  const canEdit = can(ctx.actor, "location.update");
   const rows: LocationRow[] = locations.map((location) => ({
-    id: location.id,
-    name: location.name,
-    parentName: location.parent?.name ?? "None",
-    timeZone: location.timeZone,
-    screens: location._count.screens,
-    weather: weatherOf(location),
-    values: {
-      id: location.id,
-      name: location.name,
-      parentId: location.parentId,
-      addressLine1: location.addressLine1,
-      postalCode: location.postalCode,
-      city: location.city,
-      region: location.region,
-      countryCode: location.countryCode,
-      timeZone: location.timeZone,
-      locale: location.locale,
-      hours: parseWeek(location.hours),
-    },
-  }));
-
-  const parents = locations.map((location) => ({
-    id: location.id,
-    name: location.name,
+    ...summarizeLocation(location, now),
+    values: canEdit
+      ? {
+          id: location.id,
+          name: location.name,
+          addressLine1: location.addressLine1,
+          postalCode: location.postalCode,
+          city: location.city,
+          region: location.region,
+          countryCode: location.countryCode,
+          timeZone: location.timeZone,
+          locale: location.locale,
+          hours: parseWeek(location.hours),
+        }
+      : undefined,
   }));
 
   return (
@@ -83,7 +51,7 @@ export default async function LocationsPage() {
       <PageHeader
         title="Locations"
         description="Group your screens by site so schedules and reporting follow the physical layout of your network."
-        actions={<LocationForm parents={parents} />}
+        actions={<LocationForm />}
       />
 
       {rows.length === 0 ? (
@@ -91,14 +59,10 @@ export default async function LocationsPage() {
           icon={MapPin}
           title="No locations yet"
           description="Add your first location to group your screens by site."
-          action={<LocationForm parents={parents} />}
+          action={<LocationForm />}
         />
       ) : (
-        <LocationsTable
-          rows={rows}
-          parents={parents}
-          canEdit={can(ctx.actor, "location.update")}
-        />
+        <LocationsTable rows={rows} />
       )}
     </div>
   );

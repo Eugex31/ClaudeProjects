@@ -27,7 +27,7 @@ beforeAll(async () => {
   await seedPlans();
 });
 
-async function shop(name: string, address: Record<string, string> = {}) {
+async function shop(name: string, address: Record<string, unknown> = {}) {
   const { org } = await makeOrg();
   await prisma.organization.update({ where: { id: org.id }, data: { name: `${name} Inc` } });
   const location = await prisma.location.create({
@@ -43,6 +43,9 @@ async function shop(name: string, address: Record<string, string> = {}) {
       lastSeenAt: new Date(),
     },
   });
+  await prisma.screen.create({
+    data: { organizationId: org.id, locationId: location.id, name: "Spare" },
+  });
 }
 
 describe("AdminLocationsPage", () => {
@@ -53,6 +56,8 @@ describe("AdminLocationsPage", () => {
       city: "Houston",
       region: "TX",
       postalCode: "77074",
+      timeZone: "America/Chicago",
+      hours: [null, [540, 1020], [540, 1020], [540, 1020], [540, 1020], [540, 1020], null],
     });
     await shop("Aaa Zed");
 
@@ -67,11 +72,14 @@ describe("AdminLocationsPage", () => {
       "Aaa Wash Inc",
       "Aaa Wash",
       "7088 Bissonnet St, Houston, TX 77074",
-      "1",
+      "America/Chicago",
+      "Mon-Fri 9 AM-5 PM",
+      "2",
       "1",
       "0",
+      "1",
     ]);
-    expect(cells("Aaa Zed")[2]).toBe("No address");
+    expect(cells("Aaa Zed")[2]).toBe("No addressNo weather: add a city and state");
   });
 
   it("is for the team only", async () => {

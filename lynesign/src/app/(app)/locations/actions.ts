@@ -42,10 +42,7 @@ export async function zipTimeZone(zip: string): Promise<string | null> {
  *
  * Gated twice before the write: `requireRole("location.create")` for permission
  * and `assertCanAddLocation` for the plan's location ceiling (its
- * `PlanLimitError` is returned as `{ error }`, not thrown). When `parentId` is
- * supplied it must resolve to a location in the same organization; the tenant
- * facade scopes that lookup, so a `parentId` pointing at another org's row
- * fails this check even though Postgres foreign keys are exempt from RLS.
+ * `PlanLimitError` is returned as `{ error }`, not thrown).
  */
 export async function createLocation(
   pageOrganizationId: string,
@@ -62,16 +59,9 @@ export async function createLocation(
       error: parsed.error.issues[0]?.message ?? "Check the location details.",
     };
   }
-  const { name, parentId, locale, addressLine2 } = parsed.data;
+  const { name, locale, addressLine2 } = parsed.data;
   const hours = parseHoursField(formData);
   if ("error" in hours) return hours;
-
-  if (parentId) {
-    const parent = await ctx.db.location.findUnique({ where: { id: parentId } });
-    if (!parent) {
-      return { error: "Choose a parent location from your organization." };
-    }
-  }
 
   try {
     await assertCanAddLocation(ctx.organizationId);
@@ -87,7 +77,6 @@ export async function createLocation(
     data: {
       organizationId: ctx.organizationId,
       name,
-      parentId,
       locale,
       addressLine2,
       ...hours,
@@ -130,35 +119,19 @@ export async function updateLocation(
       error: parsed.error.issues[0]?.message ?? "Check the location details.",
     };
   }
-  const { name, parentId, locale } = parsed.data;
+  const { name, locale } = parsed.data;
   const hours = parseHoursField(formData);
   if ("error" in hours) return hours;
 
-  const locations = await ctx.db.location.findMany();
-  const byId = new Map(locations.map((location) => [location.id, location]));
-  const current = byId.get(locationId);
+  const current = await ctx.db.location.findUnique({ where: { id: locationId } });
   if (!current) return { error: "That location no longer exists." };
-
-  if (parentId) {
-    if (!byId.has(parentId)) {
-      return { error: "Choose a parent location from your organization." };
-    }
-    // Walk up from the new parent: meeting this location would make a loop.
-    const seen = new Set<string>();
-    let cursor: string | null = parentId;
-    while (cursor !== null && !seen.has(cursor)) {
-      if (cursor === locationId) return { error: "A location cannot be inside itself." };
-      seen.add(cursor);
-      cursor = byId.get(cursor)?.parentId ?? null;
-    }
-  }
 
   const placed = await placeLocation(parsed.data, current);
   if ("error" in placed) return placed;
 
   await ctx.db.location.update({
     where: { id: locationId },
-    data: { name, parentId: parentId ?? null, locale, ...hours, ...placed.data },
+    data: { name, locale, ...hours, ...placed.data },
   });
 
   await writeAudit({
