@@ -12,6 +12,7 @@ vi.mock("@/lib/auth/session", () => ({
     signedIn ? { user: { id: "u1", email: "olive@x.test", platformRole } } : null,
 }));
 vi.mock("@/lib/db/root", () => ({ prisma: {} }));
+vi.mock("@/lib/platform/exports", () => ({ latestDayAnywhere: async () => "2026-12-31" }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");

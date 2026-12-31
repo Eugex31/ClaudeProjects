@@ -1,8 +1,11 @@
 import { format, parseISO } from "date-fns";
 
+import { reportRange } from "@/lib/analytics/range";
 import { requirePlatform } from "@/lib/auth/context";
+import { latestDayAnywhere } from "@/lib/platform/exports";
 import { breakSettings, listSponsors, sponsorCounts } from "@/lib/platform/sponsors";
 import { storage } from "@/lib/storage";
+import { ExportForm } from "@/components/app/export-controls";
 import { Heading } from "@/components/app/heading";
 import { PageHeader } from "@/components/app/page-header";
 import { BreakSettingsForm, SponsorDialog, SponsorTable } from "@/app/admin/breaks/breaks-view";
@@ -21,6 +24,7 @@ export default async function AdminBreaksPage() {
     listSponsors(),
     sponsorCounts(),
   ]);
+  const { fromDay, toDay } = reportRange(null, null, await latestDayAnywhere());
   const rows = await Promise.all(
     sponsors.map(async ({ logoKey, startsOn, endsOn, ...sponsor }) => ({
       ...sponsor,
@@ -50,6 +54,12 @@ export default async function AdminBreaksPage() {
       <section className="space-y-3">
         <Heading as="h2" lead="Sponsors" />
         <SponsorTable sponsors={rows} />
+        <ExportForm
+          action="/api/admin/export/sponsors"
+          label="Export sponsor plays"
+          from={fromDay}
+          to={toDay}
+        />
       </section>
     </div>
   );

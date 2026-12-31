@@ -713,7 +713,7 @@ describe("removal and what depends on it", () => {
     return { org, location, screen };
   }
 
-  it("deletes the schedule rules left with nothing to play on, and no other", async () => {
+  it("retires the schedule rules left with nothing to play on, and no other", async () => {
     const { org, location, screen } = await place("rules");
     const playlist = await prisma.playlist.create({ data: { organizationId: org.id, name: "Loop" } });
     const [gone, kept] = [await screen("Gone"), await screen("Kept")];
@@ -738,9 +738,11 @@ describe("removal and what depends on it", () => {
     const { removeScreen } = await import("@/app/(app)/screens/actions");
     expect(await removeScreen(org.id, gone.id)).toEqual({});
 
-    const left = await prisma.scheduleRule.findMany({ where: { organizationId: org.id } });
-    expect(left.map((r) => r.id).sort()).toEqual([both.id, there.id].sort());
-    expect(left.map((r) => r.id)).not.toContain(only.id);
+    const rules = await prisma.scheduleRule.findMany({ where: { organizationId: org.id } });
+    const live = rules.filter((r) => r.enabled && !r.archivedAt);
+    expect(live.map((r) => r.id).sort()).toEqual([both.id, there.id].sort());
+    // Kept, so that what it played still says which rule played it.
+    expect(rules.find((r) => r.id === only.id)).toMatchObject({ enabled: false });
   });
 
   it("adds no screen to a location being removed at that moment", async () => {

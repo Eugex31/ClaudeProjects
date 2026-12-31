@@ -541,10 +541,18 @@ export async function restoreScheduleRule(
   if (!rule) throw new NotFoundError(RULE_GONE);
 
   try {
-    await withOrgTransaction(ctx.organizationId, async (tx) => {
-      await tx.scheduleRule.update({ where: { id }, data: { archivedAt: null } });
+    const restored = await withOrgTransaction(ctx.organizationId, async (tx) => {
+      // One a removal left with no screen or location could not be seen or
+      // removed again, so it stays retired.
+      const { count } = await tx.scheduleRule.updateMany({
+        where: { id, OR: [{ screens: { some: {} } }, { locations: { some: {} } }] },
+        data: { archivedAt: null },
+      });
+      if (count === 0) return false;
       await assertNoScheduleOverlap(tx, ctx.organizationId, candidateFromRule(rule));
+      return true;
     });
+    if (!restored) return { error: RULE_GONE };
   } catch (e) {
     if (e instanceof ScheduleOverlapError) return { error: friendlyOverlapMessage(e) };
     throw e;

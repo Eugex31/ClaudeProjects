@@ -14,6 +14,7 @@ import {
   setTargetsSchema,
 } from "@/lib/validation/campaigns";
 import { bumpCampaignRevision } from "@/lib/campaigns/revision";
+import { RETIRED_RULE } from "@/lib/removal";
 
 /**
  * Campaign CRUD server actions. Every action gates on `requireRole` first, then
@@ -237,11 +238,15 @@ export async function deleteCampaign(id: string): Promise<{ error?: string }> {
   const campaign = await ctx.db.campaign.findUnique({ where: { id } });
   if (!campaign) throw new NotFoundError("That campaign no longer exists.");
 
-  const usedBySchedule = await ctx.db.scheduleRule.count({ where: { campaignId: id } });
+  const usedBySchedule = await ctx.db.scheduleRule.count({
+    where: { campaignId: id, NOT: RETIRED_RULE },
+  });
   if (usedBySchedule > 0) {
     return { error: "That campaign is used by a schedule rule. Remove it from the schedule first." };
   }
 
+  // Retired rules are all that is left, and nothing else would ever delete them.
+  await ctx.db.scheduleRule.deleteMany({ where: { campaignId: id, ...RETIRED_RULE } });
   await ctx.db.campaign.delete({ where: { id } });
 
   await writeAudit({

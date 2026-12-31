@@ -1,0 +1,199 @@
+/**
+ * The team's reports: its Pis, their outages and the sponsors' plays. Each is
+ * for whoever may see the page it is downloaded from. Times are where the screen
+ * is, and in UTC for a Pi with none.
+ */
+
+import { latestDay, reportRange } from "@/lib/analytics/range";
+import { requirePlatform } from "@/lib/auth/context";
+import { prisma } from "@/lib/db/root";
+import { realTimeZone } from "@/lib/devices/timing";
+import { listDevices } from "@/lib/platform/devices";
+import { fleetDashboard } from "@/lib/platform/fleet-dashboard";
+import { zonedNow } from "@/lib/player/schedule";
+
+export type Report = {
+  filename: string;
+  headers: string[];
+  rows: Array<Array<string | number | null>>;
+};
+
+const zoneOf = (timeZone: string | null | undefined) => realTimeZone(timeZone) ?? "UTC";
+
+/** yyyy-mm-dd hh:mm, which a spreadsheet reads as a date. */
+function timeIn(date: Date, zone: string): string {
+  const { date: day, minute } = zonedNow(date, zone);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${day} ${two(Math.floor(minute / 60))}:${two(minute % 60)}`;
+}
+
+/** Today where it is latest among the screens, for a range nobody chose. */
+export async function latestDayAnywhere(): Promise<string> {
+  await requirePlatform("devices.view");
+  const places = await prisma.location.findMany({
+    distinct: ["timeZone"],
+    select: { timeZone: true },
+  });
+  return latestDay(places.map((place) => place.timeZone));
+}
+
+/** Every Pi as it is now. */
+export async function deviceReport(now: Date = new Date()): Promise<Report> {
+  await requirePlatform("devices.view");
+  const [devices, { downNow }, zones] = await Promise.all([
+    listDevices(),
+    fleetDashboard(now),
+    prisma.device.findMany({
+      select: { id: true, screen: { select: { location: { select: { timeZone: true } } } } },
+    }),
+  ]);
+  const down = new Set(downNow.map((pi) => pi.deviceId));
+  const zoneById = new Map(zones.map((d) => [d.id, zoneOf(d.screen?.location.timeZone)]));
+
+  const rows = devices
+    .map((pi) => {
+      const zone = zoneById.get(pi.id) ?? "UTC";
+      let status = "Offline";
+      if (pi.state === "retired") status = "Retired";
+      else if (!pi.screen) status = "In stock";
+      else if (down.has(pi.id)) status = "Down";
+      else if (pi.state === "online") status = pi.asleep ? "Asleep" : "Online";
+      return [
+        pi.tag || pi.serial,
+        status,
+        pi.customer,
+        pi.location,
+        pi.screen,
+        pi.lastSeenAt ? timeIn(pi.lastSeenAt, zone) : null,
+        zone,
+        pi.playerVersion,
+      ];
+    })
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0]), "en", { numeric: true }));
+
+  return {
+    filename: `lynesign-pis-${now.toISOString().slice(0, 10)}.csv`,
+    headers: [
+      "Pi ID",
+      "Status",
+      "Organization",
+      "Location",
+      "Screen",
+      "Last heard from",
+      "Time zone",
+      "Player version",
+    ],
+    rows,
+  };
+}
+
+/** The outages that began on the days asked for, the first first. */
+export async function outageReport(
+  fromParam: string | null,
+  toParam: string | null,
+): Promise<Report> {
+  await requirePlatform("devices.view");
+  const { from, to, fromDay, toDay } = reportRange(fromParam, toParam, await latestDayAnywhere());
+  // A day wider each way, for the time zones; the local day decides below.
+  const DAY_MS = 86_400_000;
+  const outages = await prisma.deviceOutage.findMany({
+    where: {
+      startedAt: { gte: new Date(from.getTime() - DAY_MS), lt: new Date(to.getTime() + DAY_MS) },
+    },
+    orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+    include: { device: { select: { serial: true, tag: true } } },
+  });
+  const screens = await prisma.screen.findMany({
+    where: { id: { in: outages.map((outage) => outage.screenId) } },
+    select: { id: true, location: { select: { timeZone: true } } },
+  });
+  const zoneById = new Map(screens.map((s) => [s.id, zoneOf(s.location.timeZone)]));
+
+  const rows = outages.flatMap((outage) => {
+    const zone = zoneById.get(outage.screenId) ?? "UTC";
+    const day = zonedNow(outage.startedAt, zone).date;
+    if (day < fromDay || day > toDay) return [];
+    const { startedAt, endedAt } = outage;
+    return [
+      [
+        outage.device.tag || outage.device.serial,
+        outage.customer,
+        outage.location,
+        outage.screen,
+        timeIn(startedAt, zone),
+        endedAt ? timeIn(endedAt, zone) : null,
+        zone,
+        endedAt ? Math.round((endedAt.getTime() - startedAt.getTime()) / 60_000) : null,
+      ],
+    ];
+  });
+
+  return {
+    filename: `lynesign-outages-${fromDay}-to-${toDay}.csv`,
+    headers: [
+      "Pi ID",
+      "Organization",
+      "Location",
+      "Screen",
+      "Went down",
+      "Came back",
+      "Time zone",
+      "Minutes down",
+    ],
+    rows,
+  };
+}
+
+/** How often each sponsor was shown, by day and screen. */
+export async function sponsorReport(
+  fromParam: string | null,
+  toParam: string | null,
+): Promise<Report> {
+  await requirePlatform("breaks.manage");
+  const { fromDay, toDay } = reportRange(fromParam, toParam, await latestDayAnywhere());
+  const counts = await prisma.sponsorPlay.groupBy({
+    by: ["sponsorId", "day", "screenId"],
+    where: { day: { gte: new Date(fromDay), lte: new Date(toDay) } },
+    _count: { _all: true },
+    _sum: { durationSeconds: true },
+  });
+  const [sponsors, screens] = await Promise.all([
+    prisma.sponsor.findMany({ select: { id: true, name: true } }),
+    prisma.screen.findMany({
+      where: { id: { in: counts.map((count) => count.screenId) } },
+      select: {
+        id: true,
+        name: true,
+        location: { select: { name: true } },
+        organization: { select: { name: true } },
+      },
+    }),
+  ]);
+  const sponsorById = new Map(sponsors.map((s) => [s.id, s.name]));
+  const screenById = new Map(screens.map((s) => [s.id, s]));
+
+  const rows = counts
+    .map((count) => {
+      const screen = screenById.get(count.screenId);
+      return [
+        sponsorById.get(count.sponsorId) ?? null,
+        count.day.toISOString().slice(0, 10),
+        screen?.organization.name ?? null,
+        screen?.location.name ?? null,
+        screen?.name ?? null,
+        count._count._all,
+        count._sum.durationSeconds ?? 0,
+      ];
+    })
+    // By day, then as the row reads.
+    .sort(
+      (a, b) =>
+        String(a[1]).localeCompare(String(b[1])) || a.join("\n").localeCompare(b.join("\n")),
+    );
+
+  return {
+    filename: `lynesign-sponsor-plays-${fromDay}-to-${toDay}.csv`,
+    headers: ["Sponsor", "Date", "Organization", "Location", "Screen", "Plays", "Seconds"],
+    rows,
+  };
+}

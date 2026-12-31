@@ -97,6 +97,8 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *  - `src/lib/platform/fleet-dashboard.ts` -- every Pi, its screen and its
  *    outages, read only, for the Admin dashboard; it calls `requirePlatform()`
  *    first.
+ *  - `src/lib/platform/exports.ts` -- the Admin's CSV reports of Pis, outages
+ *    and sponsor plays, read only; each calls `requirePlatform()` first.
  *  - `src/lib/places/backfill.ts` -- the list of organizations, for a one time
  *    update of their locations, which goes through `forOrg`.
  *  - `src/lib/platform/tvs.ts` -- the global `Tv` table and its platform audit

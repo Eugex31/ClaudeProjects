@@ -303,3 +303,17 @@ describe("deleteScheduleRule", () => {
     expect(await prisma.scheduleRuleLocation.count({ where: { scheduleRuleId: id } })).toBe(0);
   });
 });
+
+describe("restoring a rule that a removal left with no screen", () => {
+  it("is refused, so that it does not come back where nothing can reach it", async () => {
+    const id = idOf(await createRule({ screenIds: [s1Id] }));
+    const { restoreScheduleRule } = await import("@/app/(app)/schedule/actions");
+    await prisma.scheduleRuleScreen.deleteMany({ where: { scheduleRuleId: id } });
+    await prisma.scheduleRuleLocation.deleteMany({ where: { scheduleRuleId: id } });
+    await prisma.scheduleRule.update({ where: { id }, data: { archivedAt: new Date() } });
+
+    expect(await restoreScheduleRule(id)).toEqual({ error: expect.any(String) });
+    const row = await prisma.scheduleRule.findUniqueOrThrow({ where: { id } });
+    expect(row.archivedAt).not.toBeNull();
+  });
+});

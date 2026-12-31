@@ -500,3 +500,86 @@ describe("getCanvasProofOfPlay", () => {
     ]);
   });
 });
+
+describe("days are the location's own", () => {
+  /** A screen at a location in `timeZone`, with one play at each time. */
+  async function screenWithPlays(timeZone: string, ...airedAt: string[]) {
+    const location = await prisma.location.create({
+      data: { organizationId: orgId, name: timeZone, timeZone },
+    });
+    const screen = await prisma.screen.create({
+      data: { organizationId: orgId, locationId: location.id, name: "Local" },
+    });
+    await prisma.playbackEvent.createMany({
+      data: airedAt.map((at, i) => ({
+        id: `local-${screen.id}-${i}`,
+        organizationId: orgId,
+        screenId: screen.id,
+        source: "playlist",
+        airedAt: new Date(at),
+        durationSeconds: 10,
+      })),
+    });
+    return { location, screen };
+  }
+
+  const day = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+  it("counts an evening play in Chicago on that evening, not the next UTC day", async () => {
+    // 9 PM on 2 September in Chicago.
+    const { screen } = await screenWithPlays("America/Chicago", "2026-09-03T02:00:00Z");
+    const only = (from: string, to: string) => ({ from: day(from), to: day(to), screenId: screen.id });
+
+    const before = await getContentPerformance(orgId, only("2026-09-02", "2026-09-04"));
+    expect(before.byDay).toEqual([
+      { date: "2026-09-02", plays: 1 },
+      { date: "2026-09-03", plays: 0 },
+    ]);
+    expect((await getPlaybackSummary(orgId, only("2026-09-02", "2026-09-03"))).totalPlays).toBe(1);
+    expect((await getPlaybackSummary(orgId, only("2026-09-03", "2026-09-04"))).totalPlays).toBe(0);
+  });
+
+  it("reads a time zone that is not one as UTC", async () => {
+    const { screen } = await screenWithPlays("Houston", "2026-09-03T02:00:00Z");
+
+    const { byDay } = await getContentPerformance(orgId, {
+      from: day("2026-09-03"),
+      to: day("2026-09-04"),
+      screenId: screen.id,
+    });
+
+    expect(byDay).toEqual([{ date: "2026-09-03", plays: 1 }]);
+  });
+
+  it("keeps a removed screen's plays and does not count it as reporting", async () => {
+    await prisma.screen.update({ where: { id: s2Id }, data: { archivedAt: new Date() } });
+
+    const summary = await getPlaybackSummary(orgId, { from: FROM, to: TO });
+
+    expect(summary.totalPlays).toBe(12);
+    expect(summary.reportingScreens).toBe(2);
+  });
+});
+
+describe("a long history", () => {
+  it("adds up more seconds than a 32-bit number holds", async () => {
+    await prisma.playbackEvent.createMany({
+      // A play lasts a day at most, so it takes this many to pass 2^31.
+      data: Array.from({ length: 25_000 }, (_, i) => ({
+        id: `long-${i}`,
+        organizationId: orgId,
+        screenId: s1Id,
+        source: "playlist",
+        airedAt: new Date("2026-09-10T12:00:00Z"),
+        durationSeconds: 86_400,
+      })),
+    });
+
+    const summary = await getPlaybackSummary(orgId, {
+      from: new Date("2026-09-10T00:00:00Z"),
+      to: new Date("2026-09-11T00:00:00Z"),
+    });
+
+    expect(summary.totalPlaySeconds).toBe(2_160_000_000);
+  });
+});

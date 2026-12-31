@@ -17,6 +17,7 @@ import {
   setItemDurationSchema,
 } from "@/lib/validation/playlists";
 import { bumpRevision } from "@/lib/playlists/revision";
+import { RETIRED_RULE } from "@/lib/removal";
 
 /**
  * Thrown inside an item-mutation transaction to abort it with a caller-facing
@@ -189,7 +190,9 @@ export async function deletePlaylist(id: string): Promise<{ error?: string }> {
   const playlist = await ctx.db.playlist.findUnique({ where: { id } });
   if (!playlist) throw new NotFoundError("That playlist no longer exists.");
 
-  const usedBySchedule = await ctx.db.scheduleRule.count({ where: { playlistId: id } });
+  const usedBySchedule = await ctx.db.scheduleRule.count({
+    where: { playlistId: id, NOT: RETIRED_RULE },
+  });
   if (usedBySchedule > 0) {
     return { error: "That playlist is used by a schedule rule. Remove it from the schedule first." };
   }
@@ -199,6 +202,8 @@ export async function deletePlaylist(id: string): Promise<{ error?: string }> {
     return { error: "That playlist is used by a campaign. Remove it from the campaign first." };
   }
 
+  // Retired rules are all that is left, and nothing else would ever delete them.
+  await ctx.db.scheduleRule.deleteMany({ where: { playlistId: id, ...RETIRED_RULE } });
   await ctx.db.playlist.delete({ where: { id } });
 
   await writeAudit({

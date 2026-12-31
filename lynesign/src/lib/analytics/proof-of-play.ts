@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { withOrgTransaction, type TenantTransactionClient } from "@/lib/db/tenant";
 
-import { playbackEventRawFilter, type AnalyticsRange } from "./types";
+import { playbackEventRawFilter, REPORT_TRANSACTION, type AnalyticsRange } from "./types";
 
 export type ProofRow = {
   id: string;
@@ -29,11 +29,7 @@ type GroupRow = {
  * Shared body of the proof-of-play reports. Groups `PlaybackEvent` by one of
  * its attribution columns, then resolves the surviving entity names.
  *
- * `"Screen"` is always joined so `locations_reached` has a column to count and
- * so an optional location filter has its `s` alias. That makes
- * `playbackEventRawFilter`'s own `joinLocation` redundant here; only its
- * `whereSql` is used, carrying the `airedAt` bounds plus any `screenId` /
- * `locationId` narrowing. `${groupColumn}` is a fixed identifier fragment, never
+ * The joins and the filter are `playbackEventRawFilter`'s. `${groupColumn}` is a fixed identifier fragment, never
  * caller input. A group whose id no longer resolves to a row (the entity was
  * deleted since the events were recorded) is dropped: proof-of-play is about
  * entities that still exist to be proven.
@@ -45,7 +41,7 @@ async function proofOfPlay(
   groupColumn: Prisma.Sql,
   resolveNames: (ids: string[]) => Promise<Array<{ id: string; name: string | null }>>,
 ): Promise<ProofRow[]> {
-  const { whereSql } = playbackEventRawFilter(orgId, range);
+  const { joinSql, whereSql } = await playbackEventRawFilter(tx, orgId, range);
 
   const grouped = await tx.$queryRaw<GroupRow[]>`
     SELECT
@@ -57,7 +53,7 @@ async function proofOfPlay(
       min(e."airedAt") AS first_aired,
       max(e."airedAt") AS last_aired
     FROM "PlaybackEvent" e
-    JOIN "Screen" s ON s.id = e."screenId"
+    ${joinSql}
     WHERE ${whereSql} AND ${groupColumn} IS NOT NULL
     GROUP BY ${groupColumn}
   `;
@@ -101,7 +97,7 @@ export async function getCampaignProofOfPlay(
     proofOfPlay(tx, orgId, range, Prisma.sql`e."campaignId"`, (ids) =>
       tx.campaign.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
     ),
-  );
+  REPORT_TRANSACTION);
 }
 
 /**
@@ -117,7 +113,7 @@ export async function getScheduleProofOfPlay(
     proofOfPlay(tx, orgId, range, Prisma.sql`e."scheduleRuleId"`, (ids) =>
       tx.scheduleRule.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
     ),
-  );
+  REPORT_TRANSACTION);
 }
 
 /**
@@ -133,5 +129,5 @@ export async function getCanvasProofOfPlay(
     proofOfPlay(tx, orgId, range, Prisma.sql`e."canvasId"`, (ids) =>
       tx.canvas.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
     ),
-  );
+  REPORT_TRANSACTION);
 }

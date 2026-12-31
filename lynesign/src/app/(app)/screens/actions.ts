@@ -12,7 +12,7 @@ import { writeAudit } from "@/lib/audit";
 import { realTimeZone } from "@/lib/devices/timing";
 import { BAD_HOURS, hoursColumn, NO_CLOCK } from "@/lib/hours/column";
 import { generatePairingCode } from "@/lib/pairing";
-import { deleteRulesWithoutTargets, holdLocation, holdScreen } from "@/lib/removal";
+import { retireRulesWithoutTargets, holdLocation, holdScreen } from "@/lib/removal";
 import { screenSchema } from "@/lib/validation/screens";
 import { setScreenContentSourceSchema } from "@/lib/validation/canvas";
 
@@ -178,7 +178,7 @@ export async function removeScreen(
       select: { scheduleRuleId: true },
     });
     await tx.scheduleRuleScreen.deleteMany({ where: { screenId } });
-    await deleteRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
+    await retireRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
     await tx.screen.update({
       where: { id: screenId },
       data: {

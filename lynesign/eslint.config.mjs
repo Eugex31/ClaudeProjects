@@ -48,6 +48,9 @@ const RAW_PRISMA_ALLOWED = [
   "src/lib/platform/map.ts",
   // The Admin dashboard: every Pi and its outages, read only, after requirePlatform.
   "src/lib/platform/fleet-dashboard.ts",
+  // The team's CSV reports: every Pi, outage and sponsor play, read only, after
+  // `requirePlatform()`.
+  "src/lib/platform/exports.ts",
   // Places the locations of every organization once; each row is read and
   // written through forOrg, only the list of organizations is unscoped.
   "src/lib/places/backfill.ts",

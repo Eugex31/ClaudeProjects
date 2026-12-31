@@ -397,3 +397,23 @@ describe("setCampaignTargets", () => {
     ).rejects.toThrow(NotFoundError);
   });
 });
+
+describe("a campaign whose schedule rule was retired by a removal", () => {
+  it("can still be deleted, taking the rule with it", async () => {
+    const campaignId = await makeCampaign();
+    await prisma.scheduleRule.create({
+      data: {
+        organizationId: ctx.organizationId,
+        campaignId,
+        daysOfWeek: [1],
+        startMinute: 0,
+        endMinute: 60,
+        enabled: false,
+        archivedAt: new Date(),
+      },
+    });
+    const { deleteCampaign } = await import("@/app/(app)/campaigns/actions");
+
+    expect(await deleteCampaign(campaignId)).toEqual({});
+  });
+});

@@ -27,16 +27,24 @@ export async function holdLocation(tx: Transaction, id: string): Promise<boolean
   return rows.length > 0;
 }
 
+/** A rule a removal left with nowhere to play. It goes with what it plays. */
+export const RETIRED_RULE = {
+  archivedAt: { not: null },
+  screens: { none: {} },
+  locations: { none: {} },
+} satisfies Prisma.ScheduleRuleWhereInput;
+
 /**
- * Deletes those of the rules that no longer play anywhere. The Schedule page
- * reaches a rule through its screens and locations, so one with neither could
- * not be seen or deleted, and would keep its playlist from being deleted.
+ * Retires those of the rules that no longer play anywhere: switched off and
+ * archived, which the Schedule page does not show for a rule with no screen or
+ * location. Kept, so that what they played still says which rule played it.
  */
-export async function deleteRulesWithoutTargets(
+export async function retireRulesWithoutTargets(
   tx: TenantTransactionClient,
   ruleIds: string[],
 ): Promise<void> {
-  await tx.scheduleRule.deleteMany({
+  await tx.scheduleRule.updateMany({
     where: { id: { in: ruleIds }, screens: { none: {} }, locations: { none: {} } },
+    data: { enabled: false, archivedAt: new Date() },
   });
 }

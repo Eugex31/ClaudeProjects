@@ -10,7 +10,7 @@ import { withOrgTransaction } from "@/lib/db/tenant";
 import { BAD_HOURS, hoursColumn } from "@/lib/hours/column";
 import { placeLocation } from "@/lib/places/location-address";
 import { lookupZip } from "@/lib/places/zips";
-import { deleteRulesWithoutTargets, holdLocation } from "@/lib/removal";
+import { retireRulesWithoutTargets, holdLocation } from "@/lib/removal";
 import { locationSchema } from "@/lib/validation/locations";
 
 /** The form's fields, blanks left out, checked. */
@@ -180,7 +180,7 @@ export async function removeLocation(
       select: { scheduleRuleId: true },
     });
     await tx.scheduleRuleLocation.deleteMany({ where: { locationId } });
-    await deleteRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
+    await retireRulesWithoutTargets(tx, rules.map((rule) => rule.scheduleRuleId));
     await tx.frameLocation.deleteMany({ where: { locationId } });
     await tx.location.update({ where: { id: locationId }, data: { archivedAt: new Date() } });
     return null;

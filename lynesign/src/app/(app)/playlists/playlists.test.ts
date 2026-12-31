@@ -598,3 +598,29 @@ describe("playlist item position invariant", () => {
     expect(new Set(positions).size).toBe(positions.length);
   });
 });
+
+describe("a playlist whose schedule rule was retired by a removal", () => {
+  it("can still be deleted, taking the rule with it", async () => {
+    const org = await prisma.organization.create({
+      data: { name: "Retired", slug: `retired-${Date.now()}` },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    const playlist = await prisma.playlist.create({ data: { organizationId: org.id, name: "Old" } });
+    await prisma.scheduleRule.create({
+      data: {
+        organizationId: org.id,
+        playlistId: playlist.id,
+        daysOfWeek: [1],
+        startMinute: 0,
+        endMinute: 60,
+        enabled: false,
+        archivedAt: new Date(),
+      },
+    });
+    const { deletePlaylist } = await import("@/app/(app)/playlists/actions");
+
+    expect(await deletePlaylist(playlist.id)).toEqual({});
+    expect(await prisma.scheduleRule.count({ where: { organizationId: org.id } })).toBe(0);
+  });
+});

@@ -12,42 +12,16 @@ import {
   getCanvasProofOfPlay,
   getScheduleProofOfPlay,
 } from "@/lib/analytics/proof-of-play";
+import { latestDay, reportRange } from "@/lib/analytics/range";
 import type { AnalyticsRange } from "@/lib/analytics/types";
+import { ExportLink } from "@/components/app/export-controls";
 
 export const metadata = { title: "Analytics" };
-
-const DAY_MS = 86_400_000;
-
-/**
- * Start of tomorrow in UTC: today's UTC midnight plus one day. This is the
- * default exclusive upper bound of the range, so the last full day today is
- * always included.
- */
-function startOfTomorrowUtc(): Date {
-  const now = new Date();
-  const todayMidnight = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate(),
-  );
-  return new Date(todayMidnight + DAY_MS);
-}
-
-/**
- * Parse a strict `"YYYY-MM-DD"` search param into a UTC-midnight `Date`, or
- * `null` when the value is absent, malformed, or not a real date.
- */
-function parseYmd(value: string | undefined): Date | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  if (Number.isNaN(Date.parse(value))) return null;
-  return new Date(`${value}T00:00:00.000Z`);
-}
 
 /**
  * Analytics (proof-of-play) for the active organization. `requireRole` gates on
  * `analytics.view` and scopes `ctx.db` and `ctx.organizationId`. The range comes
- * from `?from` / `?to` (inclusive end day, so the exclusive bound is that day
- * plus one), each falling back to a rolling 30-day default, with `?location` /
+ * from `?from` / `?to` (see `reportRange`), with `?location` /
  * `?screen` as optional narrowings. The five report reads run together, then the
  * summary tiles, the plays-by-day chart, and the content and proof-of-play
  * tables render from the results. When nothing played in the range only an
@@ -77,25 +51,6 @@ export default async function AnalyticsPage({
   const locationParam = one(params.location);
   const screenParam = one(params.screen);
 
-  const defaultTo = startOfTomorrowUtc();
-  const defaultFrom = new Date(defaultTo.getTime() - 30 * DAY_MS);
-
-  const parsedFrom = parseYmd(fromParam);
-  const parsedTo = parseYmd(toParam);
-
-  let from = parsedFrom ?? defaultFrom;
-  let to = parsedTo ? new Date(parsedTo.getTime() + DAY_MS) : defaultTo;
-
-  if (from.getTime() >= to.getTime()) {
-    from = defaultFrom;
-    to = defaultTo;
-  }
-
-  const MAX_SPAN_MS = 400 * DAY_MS; // 90-day retention plus headroom
-  if (to.getTime() - from.getTime() > MAX_SPAN_MS) {
-    from = new Date(to.getTime() - MAX_SPAN_MS);
-  }
-
   const [screens, locations] = await Promise.all([
     ctx.db.screen.findMany({
       select: {
@@ -106,10 +61,16 @@ export default async function AnalyticsPage({
       orderBy: [{ location: { name: "asc" } }, { name: "asc" }],
     }),
     ctx.db.location.findMany({
-      select: { id: true, name: true },
+      select: { id: true, name: true, timeZone: true },
       orderBy: { name: "asc" },
     }),
   ]);
+
+  const { from, to, fromDay, toDay } = reportRange(
+    fromParam,
+    toParam,
+    latestDay(locations.map((location) => location.timeZone)),
+  );
 
   const range: AnalyticsRange = {
     from,
@@ -126,21 +87,21 @@ export default async function AnalyticsPage({
     getCanvasProofOfPlay(ctx.organizationId, range),
   ]);
 
-  const fromYMD = range.from.toISOString().slice(0, 10);
-  const toParamYMD = new Date(range.to.getTime() - DAY_MS)
-    .toISOString()
-    .slice(0, 10);
+  const exported = new URLSearchParams({ from: fromDay, to: toDay });
+  if (locationParam) exported.set("location", locationParam);
+  if (screenParam) exported.set("screen", screenParam);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Analytics"
         description="Playback reported by your paired screens."
+        actions={<ExportLink href={`/api/analytics/export?${exported}`} label="Export" />}
       />
 
       <AnalyticsFilters
-        from={fromYMD}
-        to={toParamYMD}
+        from={fromDay}
+        to={toDay}
         screens={screens}
         locations={locations}
         selectedLocation={locationParam}

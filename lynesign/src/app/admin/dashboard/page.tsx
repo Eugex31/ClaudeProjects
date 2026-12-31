@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { formatDistance, formatDistanceToNow } from "date-fns";
 
+import { reportRange } from "@/lib/analytics/range";
+import { latestDayAnywhere } from "@/lib/platform/exports";
 import { fleetDashboard } from "@/lib/platform/fleet-dashboard";
+import { ExportForm, ExportLink } from "@/components/app/export-controls";
 import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
 import { StatTile } from "@/components/app/stat-tile";
@@ -28,12 +31,14 @@ const PiLink = ({ id, name }: { id: string; name: string }) => (
 /** The state of the fleet at a glance: what is down and what was. */
 export default async function AdminDashboardPage() {
   const { online, offline, down, inStock, downNow, outages } = await fleetDashboard();
+  const { fromDay, toDay } = reportRange(null, null, await latestDayAnywhere());
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
         description="A Pi is down when it is silent for 10 minutes within its working hours."
+        actions={<ExportLink href="/api/admin/export/devices" label="Export Pis" />}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -111,6 +116,12 @@ export default async function AdminDashboardPage() {
             </TableBody>
           </Table>
         )}
+        <ExportForm
+          action="/api/admin/export/outages"
+          label="Export outages"
+          from={fromDay}
+          to={toDay}
+        />
       </section>
       <AutoRefresh />
     </div>

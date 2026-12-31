@@ -1,7 +1,7 @@
 import { withOrgTransaction } from "@/lib/db/tenant";
 
 import { zeroFillByDay } from "./shape";
-import { playbackEventRawFilter, type AnalyticsRange } from "./types";
+import { playbackEventRawFilter, REPORT_TRANSACTION, type AnalyticsRange } from "./types";
 
 export type ContentRow = {
   mediaAssetId: string; // "" for the collapsed null-asset row
@@ -29,16 +29,15 @@ type DayRow = { d: string; plays: bigint | number | string };
  * One `withOrgTransaction`: a `GROUP BY "mediaAssetId"` raw query does the
  * aggregation, then one `mediaAsset.findMany` resolves names and kinds. Rows
  * with a null `mediaAssetId` collapse into a single "Unattributed" row. `byDay`
- * buckets `airedAt` by UTC day and is zero-filled across the whole range.
- * `"Screen"` is joined only when a location filter is set; every dynamic value
- * is a bound parameter.
+ * buckets each play by the day it was where its screen is, zero-filled across
+ * the whole range. Every dynamic value is a bound parameter.
  */
 export async function getContentPerformance(
   orgId: string,
   range: AnalyticsRange,
 ): Promise<{ rows: ContentRow[]; byDay: Array<{ date: string; plays: number }> }> {
   return withOrgTransaction(orgId, async (tx) => {
-    const { joinLocation, whereSql } = playbackEventRawFilter(orgId, range);
+    const { joinSql, whereSql, localTime } = await playbackEventRawFilter(tx, orgId, range);
 
     const grouped = await tx.$queryRaw<GroupRow[]>`
       SELECT
@@ -48,7 +47,7 @@ export async function getContentPerformance(
         count(DISTINCT e."screenId") AS screens_reached,
         max(e."airedAt") AS last_aired_at
       FROM "PlaybackEvent" e
-      ${joinLocation}
+      ${joinSql}
       WHERE ${whereSql}
       GROUP BY e."mediaAssetId"
     `;
@@ -88,10 +87,10 @@ export async function getContentPerformance(
 
     const dayRows = await tx.$queryRaw<DayRow[]>`
       SELECT
-        to_char(date_trunc('day', e."airedAt" AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS d,
+        to_char(${localTime}, 'YYYY-MM-DD') AS d,
         count(*) AS plays
       FROM "PlaybackEvent" e
-      ${joinLocation}
+      ${joinSql}
       WHERE ${whereSql}
       GROUP BY d
     `;
@@ -102,5 +101,5 @@ export async function getContentPerformance(
     );
 
     return { rows, byDay };
-  });
+  }, REPORT_TRANSACTION);
 }
