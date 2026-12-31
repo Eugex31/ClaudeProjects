@@ -10,7 +10,7 @@
 import { Prisma, type Device } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { requirePlatform } from "@/lib/auth/context";
-import { installsNow, realTimeZone } from "@/lib/devices/timing";
+import { installsNow, ONLINE_WITHIN_MS, realTimeZone } from "@/lib/devices/timing";
 import type {
   DeviceCommand,
   DeviceDetail,
@@ -37,7 +37,6 @@ const SET_TIME_ZONE = "Edit the location first, to give it a ZIP code or time zo
 const NOT_CANCELLABLE = "That license code can no longer be cancelled.";
 const NO_DEVICE = "That Pi no longer exists or is retired.";
 
-const ONLINE_WITHIN_MS = 3 * 60_000;
 const HISTORY_LENGTH = 50;
 
 /** A platform entry, attached to no organization. A Pi's own entry names the Pi. */

@@ -50,6 +50,13 @@ export async function checkIn(
     });
     if (!row) throw new UnauthorizedError("That device key was not recognized.");
     const order = await settleOrder(tx, row, report.playerVersion);
+    // The first word from a Pi that was down ends its outage, worker or none.
+    if (row.screenId) {
+      await tx.deviceOutage.updateMany({
+        where: { deviceId: row.id, screenId: row.screenId, endedAt: null, startedAt: { lt: now } },
+        data: { endedAt: now },
+      });
+    }
 
     const screen = row.screenId
       ? await tx.screen.findUnique({

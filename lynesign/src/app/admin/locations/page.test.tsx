@@ -1,9 +1,10 @@
 import type { PlatformRole } from "@prisma/client";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import AdminLocationsPage from "@/app/admin/locations/page";
 import { prisma } from "@/lib/db/root";
+import { resetDb, seedPlans } from "@/test/helpers/db";
 import { makeOrg } from "@/test/helpers/orgs";
 
 let platformRole: PlatformRole | null = "SUPPORT";
@@ -20,6 +21,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 afterEach(cleanup);
+// The page lists every organization, so another test's locations would show too.
+beforeAll(async () => {
+  await resetDb();
+  await seedPlans();
+});
 
 async function shop(name: string, address: Record<string, string> = {}) {
   const { org } = await makeOrg();

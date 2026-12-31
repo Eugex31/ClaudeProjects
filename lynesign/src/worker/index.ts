@@ -5,6 +5,7 @@ import { processMediaAsset } from "@/worker/jobs/processMediaAsset";
 import { sweepStuckUploads } from "@/worker/jobs/sweepStuckUploads";
 import { purgeArchivedMedia } from "@/worker/jobs/purgeArchivedMedia";
 import { prunePlaybackEvents } from "@/worker/jobs/prunePlaybackEvents";
+import { createWatch } from "@/worker/jobs/watchDevices";
 
 const SWEEP_INTERVAL_MS = 60_000;
 const EMAIL_INTERVAL_MS = 30_000;
@@ -12,6 +13,7 @@ const MEDIA_PROCESS_INTERVAL_MS = 20_000;
 const STUCK_UPLOAD_INTERVAL_MS = 300_000;
 const PURGE_ARCHIVED_INTERVAL_MS = 900_000;
 const PRUNE_PLAYBACK_INTERVAL_MS = 3_600_000;
+const WATCH_DEVICES_INTERVAL_MS = 60_000;
 
 let sweeping = false;
 let mailing = false;
@@ -19,6 +21,8 @@ let processingMedia = false;
 let sweepingUploads = false;
 let purgingArchived = false;
 let pruningPlayback = false;
+let watching = false;
+const watch = createWatch();
 
 async function runSweep(): Promise<void> {
   if (sweeping) return;
@@ -92,11 +96,24 @@ async function runPrunePlayback(): Promise<void> {
   }
 }
 
+async function runWatchDevices(): Promise<void> {
+  if (watching) return;
+  watching = true;
+  try {
+    await watch();
+  } catch (err) {
+    logger.error({ err }, "watchDevices failed");
+  } finally {
+    watching = false;
+  }
+}
+
 console.log(
   `[worker] started, sweep every ${SWEEP_INTERVAL_MS}ms, email every ${EMAIL_INTERVAL_MS}ms, ` +
     `media processing every ${MEDIA_PROCESS_INTERVAL_MS}ms, stuck-upload sweep every ` +
     `${STUCK_UPLOAD_INTERVAL_MS}ms, archived purge every ${PURGE_ARCHIVED_INTERVAL_MS}ms, ` +
-    `playback prune every ${PRUNE_PLAYBACK_INTERVAL_MS}ms`,
+    `playback prune every ${PRUNE_PLAYBACK_INTERVAL_MS}ms, ` +
+    `Pi watch every ${WATCH_DEVICES_INTERVAL_MS}ms`,
 );
 
 const sweepInterval = setInterval(runSweep, SWEEP_INTERVAL_MS);
@@ -105,6 +122,8 @@ const mediaProcessInterval = setInterval(runMediaProcess, MEDIA_PROCESS_INTERVAL
 const stuckUploadInterval = setInterval(runStuckUploadSweep, STUCK_UPLOAD_INTERVAL_MS);
 const purgeArchivedInterval = setInterval(runPurgeArchived, PURGE_ARCHIVED_INTERVAL_MS);
 const prunePlaybackInterval = setInterval(runPrunePlayback, PRUNE_PLAYBACK_INTERVAL_MS);
+const watchDevicesInterval = setInterval(runWatchDevices, WATCH_DEVICES_INTERVAL_MS);
+void runWatchDevices();
 void runSweep();
 void runMail();
 void runMediaProcess();
@@ -120,6 +139,7 @@ function shutdown(): void {
   clearInterval(stuckUploadInterval);
   clearInterval(purgeArchivedInterval);
   clearInterval(prunePlaybackInterval);
+  clearInterval(watchDevicesInterval);
   process.exit(0);
 }
 

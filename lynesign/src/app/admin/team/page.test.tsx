@@ -85,6 +85,7 @@ describe("the admin navigation", () => {
 
   it("shows the Owner Team, marked current there instead of Organizations", async () => {
     expect(await links()).toEqual([
+      { name: "Dashboard", current: false },
       { name: "Organizations", current: false },
       { name: "Team", current: true },
       { name: "Breaks", current: false },
@@ -100,6 +101,7 @@ describe("the admin navigation", () => {
     pathname = "/admin/organizations/o1";
 
     expect(await links()).toEqual([
+      { name: "Dashboard", current: false },
       { name: "Organizations", current: true },
       { name: "Team", current: false },
       { name: "Breaks", current: false },
@@ -112,8 +114,8 @@ describe("the admin navigation", () => {
   });
 
   it.each([
-    ["MANAGER", ["Organizations", "Breaks", "Locations", "Map", "Devices", "TVs", "Releases"]],
-    ["SUPPORT", ["Organizations", "Locations", "Map", "Devices", "TVs", "Releases"]],
+    ["MANAGER", ["Dashboard", "Organizations", "Breaks", "Locations", "Map", "Devices", "TVs", "Releases"]],
+    ["SUPPORT", ["Dashboard", "Organizations", "Locations", "Map", "Devices", "TVs", "Releases"]],
   ] as const)("shows %s no Team", async (role, names) => {
     platformRole = role;
     pathname = "/admin";

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Building2,
   CalendarClock,
   ChartColumn,
   Cpu,
@@ -42,6 +43,7 @@ const ICONS: Record<string, LucideIcon> = {
   devices: Cpu,
   tvs: Tv,
   releases: Package,
+  organizations: Building2,
 };
 
 export interface NavSidebarProps {

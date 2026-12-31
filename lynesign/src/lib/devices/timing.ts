@@ -3,6 +3,9 @@
 /** As long as a command waits to be collected. */
 const INSTALL_NOW_MS = 15 * 60_000;
 
+/** A Pi is online when it has reported this recently. */
+export const ONLINE_WITHIN_MS = 3 * 60_000;
+
 /** Zones that `Intl` still calls by a name a current Raspberry Pi OS no longer has. */
 const RENAMED: Record<string, string> = {
   "Africa/Asmera": "Africa/Asmara",

@@ -13,7 +13,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <AppShell
       nav={[
-        { href: "/admin", label: "Organizations", icon: "dashboard" },
+        ...(platformCan(user.platformRole, "devices.view")
+          ? [{ href: "/admin/dashboard", label: "Dashboard", icon: "dashboard" }]
+          : []),
+        { href: "/admin", label: "Organizations", icon: "organizations" },
         ...(platformCan(user.platformRole, "team.manage")
           ? [{ href: "/admin/team", label: "Team", icon: "users" }]
           : []),

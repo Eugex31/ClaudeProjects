@@ -1008,9 +1008,32 @@ model Device {
   retiredAt          DateTime? @db.Timestamptz(3)
   enrolledAt         DateTime  @default(now()) @db.Timestamptz(3)
 
-  screen       Screen?       @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  screen       Screen?        @relation(fields: [screenId], references: [id], onDelete: SetNull)
   licenseCodes LicenseCode[]
   tv           Tv?
+  outages      DeviceOutage[]
+}
+
+/// A time a Pi was down: from when it was last heard, until it reported again or
+/// left its screen. Global, as `Device` is. Where it was is kept as it was.
+/// `screenId` is no relation, so that the record outlives the screen.
+model DeviceOutage {
+  id        String    @id @default(cuid())
+  deviceId  String
+  screenId  String
+  customer  String
+  location  String
+  screen    String
+  startedAt DateTime  @db.Timestamptz(3)
+  endedAt   DateTime? @db.Timestamptz(3)
+  /// When the team was told it was back, or it was closed with nothing to tell.
+  backSentAt DateTime? @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+  @@index([endedAt])
+  @@index([backSentAt])
 }
 
 /// A player release LyneSign signed, sent to Pis by `Device.releaseId`. Global:
