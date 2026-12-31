@@ -42,11 +42,21 @@ const RETRY_SECONDS = 5;
 const SHOWING_SILENCE_MS = 15_000;
 /** A page silent for longer than this has crashed or hung. */
 const ALIVE_SILENCE_MS = 60_000;
+/**
+ * How long the page must have run without such a silence to count as working:
+ * longer than one that dies on its first content lasts.
+ */
+const PROVEN_MS = 2 * 60_000;
 const MAX_DURATION_SECONDS = 86_400;
 const NOT_RECOGNIZED = "That pairing code was not recognized.";
 const NOT_REACHED = "The server could not be reached. Check the address and the network.";
 /** What pair() answers when there is a pairing, or one under way. */
 export const ALREADY_PAIRED = "This player is already paired.";
+
+/** What fleet.ts turns into the state the page is given. */
+export type AgentState =
+  | { status: "unpaired"; serverUrl: string }
+  | Extract<PlayerState, { status: "ready" }>;
 
 type Session = {
   client: ReturnType<typeof createServerClient>;
@@ -90,6 +100,8 @@ type Session = {
   syncing: Promise<void> | null;
   beating: Promise<void> | null;
   updating: boolean;
+  /** A new token is being saved, so a refusal of this one means nothing. */
+  replaced: boolean;
 };
 
 type Download = {
@@ -117,6 +129,8 @@ export function createAgent(deps: {
   let erased: Promise<void> = Promise.resolve();
   // The start counts as a poll, so that a page is not called dead before it could ask again.
   let page: { showing: Showing; polledAt: number } = { showing: "idle", polledAt: deps.uptime() };
+  /** When the page's unbroken run of polls began, or null before one has. */
+  let pageSince: number | null = null;
 
   // A Pi 4 has no clock battery, so its own clock can be far behind until the
   // network sets it. A record is therefore timed when it is sent: the server's
@@ -159,6 +173,7 @@ export function createAgent(deps: {
       syncing: null,
       beating: null,
       updating: false,
+      replaced: false,
     };
   }
 
@@ -174,10 +189,20 @@ export function createAgent(deps: {
 
   /** Unpairs when the server no longer knows the device. */
   async function observe(s: Session, result: ServerResult<unknown>): Promise<void> {
-    if (session !== s || result.kind !== "unpaired") return;
+    if (session !== s || s.replaced || result.kind !== "unpaired") return;
+    await unpair();
+  }
+
+  async function unpair(): Promise<void> {
     session = null;
     erased = erase();
     await erased;
+  }
+
+  async function savePairing(address: string, device: PairResponse): Promise<void> {
+    await store.writeJson("settings.json", { serverUrl: address });
+    await store.writeJson("device.json", device);
+    serverUrl = address;
   }
 
   function setOnline(s: Session, online: boolean): void {
@@ -466,7 +491,8 @@ export function createAgent(deps: {
       await s.beating;
     },
 
-    state(): PlayerState {
+    /** What the screen is to show, as far as the pairing goes. */
+    state(): AgentState {
       if (session === null) return { status: "unpaired", serverUrl };
       const content = visible(session);
       return {
@@ -480,12 +506,25 @@ export function createAgent(deps: {
 
     /** The page has asked what to show, and said what is on screen now. */
     pagePolled(showing: Showing): void {
-      page = { showing, polledAt: deps.uptime() };
+      const now = deps.uptime();
+      if (pageSince === null || now - page.polledAt > ALIVE_SILENCE_MS) pageSince = now;
+      page = { showing, polledAt: now };
     },
 
     /** False once the page has been silent so long that it has crashed or hung. */
     pageAlive(): boolean {
       return deps.uptime() - page.polledAt <= ALIVE_SILENCE_MS;
+    },
+
+    /** Whether the page has run long enough to be known to work, and still does. */
+    pageProven(): boolean {
+      if (pageSince === null || page.polledAt - pageSince < PROVEN_MS) return false;
+      return deps.uptime() - page.polledAt <= ALIVE_SILENCE_MS;
+    },
+
+    /** Forgets how long the page has run, because nobody could have seen it. */
+    restartPageRun(): void {
+      pageSince = null;
     },
 
     pollSeconds(): number {
@@ -506,16 +545,73 @@ export function createAgent(deps: {
 
         // Must not delete what is written next.
         await erased;
-        const { deviceToken, screenId, pollIntervalSeconds } = result.data;
-        const device: PairResponse = { deviceToken, screenId, pollIntervalSeconds };
-        await store.writeJson("settings.json", { serverUrl: address });
-        await store.writeJson("device.json", device);
-        serverUrl = address;
+        const device = pairingOf(result.data);
+        await savePairing(address, device);
         session = openSession(device, contentOf(null), true);
         return { ok: true };
       } finally {
         pairing = false;
       }
+    },
+
+    /** The screen this player holds a token for, or null. */
+    screen(): { screenId: string; token: string } | null {
+      return session && { screenId: session.screenId, token: session.token };
+    },
+
+    /** The server it was last paired with, or empty. */
+    serverUrl(): string {
+      return serverUrl;
+    },
+
+    /**
+     * Plays a screen LyneSign has given this Pi. The token is on the card when
+     * this resolves. Another screen's content and records are erased first. The
+     * same screen stays up, in a new session, so that answers still coming for
+     * the old token are ignored.
+     */
+    async adopt(address: string, given: PairResponse): Promise<void> {
+      const device = pairingOf(given);
+      pairing = true;
+      try {
+        if (session !== null && session.screenId !== device.screenId) await unpair();
+        // Must not delete what is written next.
+        await erased;
+        const old = session;
+        if (old === null) {
+          await savePairing(address, device);
+          session = openSession(device, contentOf(null), true);
+          return;
+        }
+        if (old.token === device.deviceToken && serverUrl === address) return;
+
+        old.replaced = true;
+        try {
+          await savePairing(address, device);
+        } finally {
+          old.replaced = false;
+        }
+        session = {
+          ...openSession(device, old.active, old.online),
+          announced: old.announced,
+          lowSpace: old.lowSpace,
+          previous: old.previous,
+          saved: old.saved,
+          unavailable: old.unavailable,
+          stored: old.stored,
+          storedFiles: old.storedFiles,
+          breaks: old.breaks,
+          lastBreaks: old.lastBreaks,
+          logos: old.logos,
+        };
+      } finally {
+        pairing = false;
+      }
+    },
+
+    /** Forgets the screen and all that belongs to it. */
+    async drop(): Promise<void> {
+      if (session !== null) await unpair();
     },
 
     /** Queues a play record. A report the server would reject is ignored. */
@@ -542,6 +638,11 @@ export function createAgent(deps: {
       });
     },
   };
+}
+
+/** The fields of a pairing, and nothing else a reply carries. */
+function pairingOf({ deviceToken, screenId, pollIntervalSeconds }: PairResponse): PairResponse {
+  return { deviceToken, screenId, pollIntervalSeconds };
 }
 
 /** Whom a play record is for, or null when the report names nothing that was sent here. */

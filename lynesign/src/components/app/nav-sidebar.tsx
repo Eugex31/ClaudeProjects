@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   CalendarClock,
   ChartColumn,
+  Cpu,
   CreditCard,
   Images,
   LayoutDashboard,
@@ -13,7 +14,9 @@ import {
   MapPin,
   Megaphone,
   MonitorPlay,
+  Package,
   Settings,
+  Tv,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -34,6 +37,9 @@ const ICONS: Record<string, LucideIcon> = {
   users: Users,
   billing: CreditCard,
   settings: Settings,
+  devices: Cpu,
+  tvs: Tv,
+  releases: Package,
 };
 
 export interface NavSidebarProps {

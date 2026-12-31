@@ -4,6 +4,7 @@
 // or pass for content.
 
 import type { BreakPlan } from "../../src/lib/breaks/types";
+import type { CheckInReply, DeviceReport, EnrolReply } from "../../src/lib/devices/types";
 import type { Heartbeat } from "../../src/lib/validation/heartbeat";
 import type { AiredEvent, SyncResponse } from "../shared/protocol";
 import { MEDIA_ID } from "./media";
@@ -36,7 +37,7 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
 
   async function request<T>(
     path: string,
-    opts: { token?: string; body?: unknown },
+    opts: { token?: string; body?: unknown; redirect?: "error" },
     isExpected: (body: unknown) => body is T,
   ): Promise<ServerResult<T>> {
     const headers: Record<string, string> = {};
@@ -51,6 +52,7 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
         method: opts.body === undefined ? "GET" : "POST",
         headers,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        redirect: opts.redirect,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       status = res.status;
@@ -74,6 +76,16 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
 
   return {
     pair: (code: string) => request("pair", { body: { pairingCode: code } }, isPairResponse),
+    // A redirect would carry the license code or the Pi's key to wherever it points.
+    enrol: (code: string, serial: string, screenToken: string | null) =>
+      request(
+        "enroll",
+        { body: { code, serial, screenToken }, redirect: "error" },
+        isEnrolReply,
+      ),
+    /** `key` is the Pi's own, not a screen's token. */
+    checkIn: (key: string, report: DeviceReport) =>
+      request("checkin", { token: key, body: report, redirect: "error" }, isCheckInReply),
     sync: (token: string) => request("sync", { token }, isSyncResponse),
     heartbeat: (token: string, body: HeartbeatBody): Promise<ServerResult<unknown>> =>
       request("heartbeat", { token, body }, isHeartbeatResponse),
@@ -93,6 +105,26 @@ export function isPairResponse(body: unknown): body is PairResponse {
     body.deviceToken !== "" &&
     typeof body.screenId === "string" &&
     typeof body.pollIntervalSeconds === "number"
+  );
+}
+
+function isEnrolReply(body: unknown): body is EnrolReply {
+  return isRecord(body) && typeof body.deviceKey === "string" && body.deviceKey !== "";
+}
+
+/**
+ * Checks every field the agent acts on. A command it does not know is let
+ * through and ignored.
+ */
+function isCheckInReply(body: unknown): body is CheckInReply {
+  if (!isRecord(body) || body.ok !== true || !isRecord(body.screen)) return false;
+  const { screen, timeZone, command } = body;
+  return (
+    (screen.kind === "keep" ||
+      screen.kind === "none" ||
+      (screen.kind === "use" && isPairResponse(screen))) &&
+    (timeZone === null || typeof timeZone === "string") &&
+    (command === null || typeof command === "string")
   );
 }
 

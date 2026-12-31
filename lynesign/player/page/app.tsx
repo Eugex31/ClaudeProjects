@@ -6,8 +6,8 @@ import * as React from "react";
 
 import { CanvasPlayer } from "../../src/components/player/canvas-player";
 import type { AiredReport, PlayerState, Showing } from "../shared/protocol";
-import { PairForm } from "./pair-form";
 import { type BreakLog, IdleScreen, PlaylistPlayer } from "./playlist-player";
+import { SetupScreen, useWifiKey, WifiForm } from "./setup-screen";
 import { useWindowSize } from "./use-window-size";
 
 const POLL_MS = 2000;
@@ -23,6 +23,7 @@ export function App(): React.JSX.Element {
   const state = useAgentState();
   // Here, so that a change of content does not forget it.
   const breakLogRef = React.useRef<BreakLog>({ last: null, turns: 0 });
+  const [wifiOpen, closeWifi] = useWifiKey(state?.status === "ready" && !state.online);
 
   return (
     <div
@@ -36,12 +37,18 @@ export function App(): React.JSX.Element {
     >
       {state === null ? (
         <IdleScreen />
-      ) : state.status === "unpaired" ? (
-        <PairForm serverUrl={state.serverUrl} />
+      ) : state.status !== "ready" ? (
+        <SetupScreen state={state} />
       ) : (
         <Recover key={state.contentKey}>
           <Playback state={state} breakLogRef={breakLogRef} />
         </Recover>
+      )}
+      {/* Over the content, which plays on underneath. */}
+      {wifiOpen && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 10, backgroundColor: "#000000" }}>
+          <WifiForm onJoined={closeWifi} onIdle={closeWifi} />
+        </div>
       )}
     </div>
   );
@@ -161,8 +168,8 @@ function showing(ready: boolean): Showing {
 }
 
 function isPlayerState(value: unknown): value is PlayerState {
-  const state = value as Partial<ReadyState> | { status: "unpaired" } | null;
-  if (state?.status === "unpaired") return true;
+  const state = value as Partial<ReadyState> | { status: "unpaired" | "waiting" } | null;
+  if (state?.status === "unpaired" || state?.status === "waiting") return true;
   return (
     state?.status === "ready" &&
     typeof state.contentKey === "string" &&

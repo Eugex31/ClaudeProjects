@@ -13,7 +13,8 @@ import { withRequestId } from "@/lib/logging";
  * organization context, so it legitimately reads through the unscoped root
  * client with an explicit `where: { pairingCode }`. On success the pairing code
  * is consumed (set to null), `deviceTokenHash` is stored (never the raw token),
- * and the screen goes `ONLINE`. An unrecognized code is a 404 problem.
+ * and the screen goes `ONLINE`. A LyneSign Pi that held the screen is left
+ * without one. An unrecognized code is a 404 problem.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -33,14 +34,37 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
 
       const { raw, hash } = newDeviceToken();
-      await prisma.screen.update({
-        where: { id: screen.id },
-        data: {
-          deviceTokenHash: hash,
-          pairingCode: null,
-          status: "ONLINE",
-          lastSeenAt: new Date(),
-        },
+      // The device before the screen: the lock order in `lib/devices/checkin.ts`.
+      await prisma.$transaction(async (tx) => {
+        // A Pi still assigned here would take the screen back at its next
+        // check-in. One the team has just moved elsewhere no longer matches.
+        const [held] = await tx.device.updateManyAndReturn({
+          where: { screenId: screen.id },
+          data: { screenId: null },
+          select: { id: true },
+        });
+        if (held) {
+          await tx.auditLog.create({
+            data: {
+              organizationId: null,
+              actorType: "SYSTEM",
+              actorId: held.id,
+              action: "device.unassign",
+              targetType: "Device",
+              targetId: held.id,
+              metadata: { screenId: screen.id },
+            },
+          });
+        }
+        await tx.screen.update({
+          where: { id: screen.id },
+          data: {
+            deviceTokenHash: hash,
+            pairingCode: null,
+            status: "ONLINE",
+            lastSeenAt: new Date(),
+          },
+        });
       });
 
       log.info({ screenId: screen.id }, "screen paired");

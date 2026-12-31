@@ -220,6 +220,57 @@ describe("setScreenContentSource", () => {
   });
 });
 
+describe("regeneratePairingCode", () => {
+  async function pairedScreen(prefix: string) {
+    const org = await orgOnPlan(prefix, "GROWTH");
+    const loc = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const screen = await prisma.screen.create({
+      data: {
+        organizationId: org.id,
+        locationId: loc.id,
+        name: "Wall",
+        status: "ONLINE",
+        deviceTokenHash: `hash-${org.id}`,
+      },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    return screen;
+  }
+
+  const stored = (id: string) => prisma.screen.findUniqueOrThrow({ where: { id } });
+
+  it("unpairs the player of a screen no LyneSign Pi holds", async () => {
+    const screen = await pairedScreen("regen");
+    const { regeneratePairingCode } = await import("@/app/(app)/screens/actions");
+    const res = await regeneratePairingCode(screen.id);
+
+    expect(res.pairingCode).toMatch(/^[A-Z2-9]{8}$/);
+    expect(await stored(screen.id)).toMatchObject({
+      pairingCode: res.pairingCode,
+      status: "UNPAIRED",
+      deviceTokenHash: null,
+    });
+  });
+
+  it("leaves a LyneSign Pi playing until another device uses the code", async () => {
+    const screen = await pairedScreen("regen-pi");
+    await prisma.device.create({ data: { serial: `pi-${screen.id}`, screenId: screen.id } });
+    const { regeneratePairingCode } = await import("@/app/(app)/screens/actions");
+    const res = await regeneratePairingCode(screen.id);
+
+    expect(res.pairingCode).toMatch(/^[A-Z2-9]{8}$/);
+    expect(await stored(screen.id)).toMatchObject({
+      pairingCode: res.pairingCode,
+      status: "ONLINE",
+      deviceTokenHash: screen.deviceTokenHash,
+    });
+    expect(
+      await prisma.auditLog.count({ where: { action: "screen.pair", targetId: screen.id } }),
+    ).toBe(1);
+  });
+});
+
 describe("setScreenBreaks", () => {
   async function screenFixture(prefix: string) {
     const org = await orgOnPlan(prefix, "GROWTH");

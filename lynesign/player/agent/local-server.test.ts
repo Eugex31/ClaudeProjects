@@ -8,10 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import type { PlayerState, SyncResponse } from "../shared/protocol";
 import { createAgent } from "./agent";
+import { createFleet } from "./fleet";
 import { createLocalServer } from "./local-server";
 import { createMediaCache } from "./media";
 import { createQueue } from "./queue";
 import { createStore } from "./store";
+import { createWifi } from "./wifi";
 
 /** Every file handle the program opens, to see that each one is closed again. */
 const handles = vi.hoisted(() => [] as FileHandle[]);
@@ -102,12 +104,18 @@ async function setup() {
     paired: true,
     syncs: 0,
     heartbeats: 0,
+    enrolments: [] as unknown[],
+    checkIns: 0,
     /** The monotonic clock, in milliseconds. */
     uptime: 0,
+    /** Whether the helper manages to join a network. */
+    joins: true,
+    networks: "70:Shop",
   };
-  const fetch: typeof globalThis.fetch = async (input) => {
+  const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.origin !== SERVER) {
+    // The same server, whether it is asked over http or https.
+    if (url.hostname !== new URL(SERVER).hostname) {
       return new Response(server.picture, {
         headers: {
           "content-type": "image/png",
@@ -123,6 +131,20 @@ async function setup() {
             pollIntervalSeconds: 20,
           })
         : Response.json({ type: "not_found" }, { status: 404 });
+    }
+    if (url.pathname === "/api/player/enroll") {
+      server.enrolments.push(JSON.parse(String(init!.body)));
+      return Response.json({ deviceKey: "secret-device-key" });
+    }
+    if (url.pathname === "/api/player/checkin") {
+      server.checkIns += 1;
+      return Response.json({
+        ok: true,
+        screen: { kind: "none" },
+        timeZone: null,
+        command: null,
+        release: null,
+      });
     }
     if (url.pathname === "/api/player/heartbeat") {
       server.heartbeats += 1;
@@ -148,8 +170,50 @@ async function setup() {
     uptime: () => server.uptime,
   });
   await agent.load();
+  // The helper is answered for here: it takes the request and says how it went.
+  const wifi = createWifi({
+    dataDir: dir,
+    helperDir: join(dir, "helper"),
+    run: async () => server.networks,
+    interfaces: () => ({}),
+    sleep: async () => {
+      for (const name of await readdir(join(dir, "requests"))) {
+        await rm(join(dir, "requests", name));
+        await createStore(join(dir, "helper")).writeJson("result.json", {
+          id: name.replace(/\.json$/, ""),
+          ok: server.joins,
+        });
+      }
+    },
+  });
+  const fleet = createFleet({
+    connected: wifi.connected,
+    agent,
+    store,
+    dataDir: dir,
+    helperDir: join(dir, "helper"),
+    display: async () => null,
+    fetch,
+    serial: "10000000abcdef01",
+    builtInUrl: "",
+    report: async () => ({
+      serial: "10000000abcdef01",
+      model: "Raspberry Pi 4",
+      osVersion: "Debian 12",
+      playerVersion: "dev",
+      uptimeSeconds: 1,
+      temperatureC: null,
+      throttled: null,
+      freeBytes: null,
+      network: { type: "none", ip: null },
+      tv: null,
+    }),
+    timeZone: async () => null,
+    exit: () => {},
+  });
+  await fleet.load();
 
-  const local = createLocalServer(agent, media, join(dir, "page"));
+  const local = createLocalServer(agent, media, join(dir, "page"), fleet, wifi);
   servers.push(local);
   await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
   const { port } = local.address() as AddressInfo;
@@ -188,7 +252,7 @@ async function setup() {
   const state = async () => JSON.parse((await send("/state")).body) as PlayerState;
   const pair = () => post("/pair", { serverUrl: SERVER, pairingCode: "CODE" });
 
-  return { server, store, queue, media, agent, port, send, post, state, pair };
+  return { server, store, queue, media, agent, fleet, port, send, post, state, pair };
 }
 
 /** Paired, with the picture downloaded and on screen. */
@@ -358,7 +422,7 @@ describe("protection", () => {
     const { send, state } = await setup();
     const body = JSON.stringify({ serverUrl: SERVER, pairingCode: "CODE" });
 
-    for (const path of ["/pair", "/aired", "/other"]) {
+    for (const path of ["/pair", "/wifi", "/aired", "/other"]) {
       expect((await send(path, { method: "POST", body })).status).toBe(403);
     }
     expect((await state()).status).toBe("unpaired");
@@ -435,6 +499,101 @@ describe("pairing", () => {
     expect((await state()).status).toBe("unpaired");
     expect(logged).toHaveBeenCalled();
     expect((await pair()).status).toBe(200);
+  });
+});
+
+describe("Wi-Fi", () => {
+  it("lists the networks", async () => {
+    const { send } = await setup();
+
+    const answer = await send("/networks");
+
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.body)).toEqual({ networks: [{ ssid: "Shop", signal: 70 }] });
+  });
+
+  it("answers once the network is joined, and checks in at once", async () => {
+    const { server, pair, post } = await setup();
+    await pair();
+    await vi.waitFor(() => expect(server.heartbeats).toBe(1));
+    await quiet();
+
+    const answer = await post("/wifi", { ssid: "Shop", password: "password1" });
+
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.body)).toEqual({ ok: true });
+    await vi.waitFor(() => expect(server.heartbeats).toBe(2));
+  });
+
+  it("answers 400 with a message for a wrong password and for a bad request", async () => {
+    const { server, post } = await setup();
+    server.joins = false;
+
+    const wrong = await post("/wifi", { ssid: "Shop", password: "password1" });
+    expect(wrong.status).toBe(400);
+    expect(JSON.parse(wrong.body)).toEqual({ error: "That password did not work." });
+    for (const body of ["", "{", { ssid: "Shop" }, { password: "password1" }]) {
+      const answer = await post("/wifi", body);
+      expect(answer.status).toBe(400);
+      expect(JSON.parse(answer.body)).toEqual({ error: expect.stringMatching(/\.$/) });
+    }
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
+describe("license codes", () => {
+  const secure = SERVER.replace("http:", "https:");
+
+  it("enrols for a 12 character code through the same request, and checks in at once", async () => {
+    const { server, post, state } = await setup();
+
+    const answer = await post("/pair", { serverUrl: secure, pairingCode: "ABCD-EFGH-JKLM" });
+
+    expect(answer).toMatchObject({ status: 200 });
+    expect(server.enrolments).toEqual([
+      { code: "ABCDEFGHJKLM", serial: "10000000abcdef01", screenToken: null },
+    ]);
+    await vi.waitFor(() => expect(server.checkIns).toBe(1));
+    expect(await state()).toEqual({
+      status: "waiting",
+      serial: "10000000abcdef01",
+      connected: false,
+      refused: false,
+      online: true,
+    });
+  });
+
+  it("answers 400 for a license code sent over http to a public host", async () => {
+    const { server, post } = await setup();
+
+    const answer = await post("/pair", { serverUrl: SERVER, pairingCode: "A".repeat(12) });
+
+    expect(answer.status).toBe(400);
+    expect(JSON.parse(answer.body).error).toContain("https://");
+    expect(server.enrolments).toEqual([]);
+  });
+
+  it("answers 409 to a pairing code once enrolled", async () => {
+    const { server, post, pair } = await setup();
+    await post("/pair", { serverUrl: secure, pairingCode: "A".repeat(12) });
+
+    const answer = await pair();
+
+    expect(answer.status).toBe(409);
+    expect(JSON.parse(answer.body).error).toContain("LyneSign");
+    expect(server.syncs).toBe(0);
+  });
+
+  it("answers 500 when the card refuses to save the key", async () => {
+    const { store, post } = await setup();
+    vi.spyOn(store, "writeJson").mockRejectedValueOnce(new Error("read only"));
+
+    const answer = await post("/pair", { serverUrl: secure, pairingCode: "A".repeat(12) });
+
+    expect(answer.status).toBe(500);
+    expect(JSON.parse(answer.body)).toEqual({
+      error: "The license could not be saved on this player. Create a new license code.",
+    });
   });
 });
 

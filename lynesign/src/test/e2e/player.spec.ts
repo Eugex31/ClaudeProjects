@@ -1,18 +1,21 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { createServer, request, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Prisma } from "@prisma/client";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 
 import { prisma } from "@/lib/db/root";
-import { storage, assetStorageKey } from "@/lib/storage";
 import { resetDb, seedPlans } from "../helpers/db";
+import {
+  expectImageFromTheCard,
+  freePort,
+  listen,
+  seedImagePlaylist,
+  startAgent,
+} from "../helpers/player";
 
 /**
  * The player, end to end: the built program (`player/dist/agent.mjs`, produced
@@ -27,8 +30,6 @@ import { resetDb, seedPlans } from "../helpers/db";
  * The program reaches the app through a forwarding proxy, which the test can cut.
  */
 
-const AGENT = path.join(__dirname, "../../../player/dist/agent.mjs");
-const SAMPLE_PNG = path.join(__dirname, "../fixtures/sample.png");
 const PAIRING_CODE = "E2EPLAY1";
 
 test.beforeAll(async () => {
@@ -49,7 +50,7 @@ test("a player pairs, plays through an outage and reports back", async ({ page, 
     // --- Pair through the proxy ------------------------------------------
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.getByLabel("Server address").fill(proxy.url);
-    await page.getByLabel("Pairing code").fill(PAIRING_CODE);
+    await page.getByLabel("License code or screen pairing code").fill(PAIRING_CODE);
     await page.getByRole("button", { name: "Pair" }).click();
     await expectImageFromTheCard(page);
     await expect.poll(() => existsSync(path.join(dataDir, "content.json"))).toBe(true);
@@ -99,35 +100,7 @@ test("a player pairs, plays through an outage and reports back", async ({ page, 
 
 /** A screen that checks in every 2 seconds and plays one image for 3 seconds. */
 async function seedScreen(): Promise<{ screenId: string; assetId: string }> {
-  const png = readFileSync(SAMPLE_PNG);
-  const org = await prisma.organization.create({
-    data: { name: "Player Co", slug: `player-co-${Date.now()}` },
-  });
-  const organizationId = org.id;
-
-  const asset = await prisma.mediaAsset.create({
-    data: {
-      organizationId,
-      kind: "IMAGE",
-      status: "READY",
-      name: "Poster",
-      mimeType: "image/png",
-      width: 1,
-      height: 1,
-      sizeBytes: BigInt(png.length),
-    },
-  });
-  const storageKey = assetStorageKey(organizationId, asset.id, ".png");
-  await storage.putObject(storageKey, png, "image/png");
-  await prisma.mediaAsset.update({ where: { id: asset.id }, data: { storageKey } });
-
-  const playlist = await prisma.playlist.create({
-    data: { organizationId, name: "Player Loop", defaultImageDurationSeconds: 3 },
-  });
-  await prisma.playlistItem.create({
-    data: { organizationId, playlistId: playlist.id, mediaAssetId: asset.id, position: 0 },
-  });
-
+  const { organizationId, assetId, playlistId } = await seedImagePlaylist("Player Co");
   const location = await prisma.location.create({
     data: { organizationId, name: "Player Location" },
   });
@@ -139,20 +112,10 @@ async function seedScreen(): Promise<{ screenId: string; assetId: string }> {
       status: "UNPAIRED",
       pairingCode: PAIRING_CODE,
       pollIntervalSeconds: 2,
-      playlistId: playlist.id,
+      playlistId,
     },
   });
-  return { screenId: screen.id, assetId: asset.id };
-}
-
-/** The image is on screen, loaded, and served by the player itself. */
-async function expectImageFromTheCard(page: Page): Promise<void> {
-  const image = page.locator("img");
-  await expect(image).toBeVisible({ timeout: 30_000 });
-  await expect(image).toHaveAttribute("src", /^\/media\//, { timeout: 30_000 });
-  await expect
-    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
-    .toBeGreaterThan(0);
+  return { screenId: screen.id, assetId };
 }
 
 /** How many play records on the card are dated after a moment. */
@@ -163,19 +126,6 @@ async function queuedSince(dataDir: string, since: Date): Promise<number> {
   return texts
     .flatMap((text) => text.split("\n").filter(Boolean))
     .filter((line) => new Date((JSON.parse(line) as { airedAt: string }).airedAt) >= since).length;
-}
-
-async function listen(server: Server, port = 0): Promise<number> {
-  server.listen(port, "127.0.0.1");
-  await once(server, "listening");
-  return (server.address() as AddressInfo).port;
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  const port = await listen(server);
-  server.close();
-  return port;
 }
 
 /** Forwards to the app. While cut, every connection is dropped, as with no network. */
@@ -207,39 +157,6 @@ async function startProxy(appPort: number) {
     close() {
       server.closeAllConnections();
       return new Promise((done) => server.close(done));
-    },
-  };
-}
-
-/** Runs the built player on a data directory and waits until it is listening. */
-async function startAgent(dataDir: string, port: number) {
-  const child = spawn(process.execPath, [AGENT], {
-    env: {
-      ...process.env,
-      LYNESIGN_PLAYER_DATA: dataDir,
-      LYNESIGN_PLAYER_PORT: String(port),
-      LYNESIGN_PLAYER_PAGE: "",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-
-  let output = "";
-  await new Promise<void>((ready, failed) => {
-    const read = (chunk: Buffer) => {
-      output += chunk.toString();
-      if (output.includes("is listening")) ready();
-    };
-    child.stdout.on("data", read);
-    child.stderr.on("data", read);
-    child.on("exit", () => failed(new Error(`The player stopped.\n${output}`)));
-  });
-
-  return {
-    async stop() {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      const exited = once(child, "exit");
-      child.kill();
-      await exited;
     },
   };
 }

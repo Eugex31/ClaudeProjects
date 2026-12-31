@@ -8,8 +8,8 @@ import type { CanvasManifest } from "../../src/lib/player/canvas-manifest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import { playbackBatchSchema, type PlaybackEventInput } from "../../src/lib/validation/analytics";
 import { heartbeatSchema } from "../../src/lib/validation/heartbeat";
-import type { PlayerState, SyncResponse } from "../shared/protocol";
-import { createAgent } from "./agent";
+import type { SyncResponse } from "../shared/protocol";
+import { createAgent, type AgentState } from "./agent";
 import { createMediaCache } from "./media";
 import { createQueue } from "./queue";
 import { createStore } from "./store";
@@ -204,7 +204,7 @@ function ready(agent: Agent) {
   return state;
 }
 
-function urls(state: PlayerState): string[] {
+function urls(state: AgentState): string[] {
   if (state.status !== "ready" || state.content.kind !== "playlist") return [];
   return state.content.items.map((item) => item.url);
 }
@@ -1626,5 +1626,90 @@ describe("breaks", () => {
     await agent.syncOnce();
     await agent.aired(aired(ACME, contentKey));
     expect(add).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("a screen given by LyneSign", () => {
+  const given = (deviceToken: string, screenId = SCREEN) => ({
+    deviceToken,
+    screenId,
+    pollIntervalSeconds: 45,
+  });
+
+  it("says which screen and token it holds, from the live session only", async () => {
+    const { agent, server } = await startPaired();
+    expect(agent.screen()).toEqual({ screenId: SCREEN, token: TOKEN });
+
+    server.sync = async () => problem(401, "unauthorized");
+    await agent.syncOnce();
+
+    expect(agent.screen()).toBeNull();
+    expect(agent.serverUrl()).toBe(SERVER);
+  });
+
+  it("is ready once adopted, and still is after a restart", async () => {
+    const { start } = setup();
+    const { agent } = start();
+    await agent.load();
+
+    await agent.adopt(SERVER, given(TOKEN));
+
+    expect(ready(agent).content).toEqual({ kind: "idle" });
+    expect(agent.pollSeconds()).toBe(45);
+    const restarted = start().agent;
+    await restarted.load();
+    expect(restarted.screen()).toEqual({ screenId: SCREEN, token: TOKEN });
+  });
+
+  it("drops the pairing once, and does nothing without one", async () => {
+    const { agent, server, store } = await startPaired();
+    server.serve(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+    const remove = vi.spyOn(store, "remove");
+
+    await agent.drop();
+    await agent.drop();
+
+    expect(agent.state()).toEqual({ status: "unpaired", serverUrl: SERVER });
+    expect(remove.mock.calls).toEqual([["device.json"], ["content.json"]]);
+    await vi.waitFor(async () => expect(await mediaFiles()).toEqual([]));
+  });
+
+  it("keeps the content when the old token is refused while the new one is saved", async () => {
+    const { agent, server, store } = await startPaired();
+    server.serve(playing([image(IMG1)]));
+    await syncUntil(agent, local(IMG1));
+    await quiet();
+    const slow = gate();
+    const write = store.writeJson;
+    vi.spyOn(store, "writeJson").mockImplementation(async (name, value) => {
+      await slow.opened;
+      return write(name, value);
+    });
+
+    const adopting = agent.adopt(SERVER, given("new-token"));
+    await quiet();
+    // The server has already replaced the token it is asked with.
+    server.sync = async () => problem(401, "unauthorized");
+    await agent.syncOnce();
+    slow.open();
+    await adopting;
+
+    expect(urls(agent.state())).toEqual(local(IMG1));
+    expect(agent.screen()).toEqual({ screenId: SCREEN, token: "new-token" });
+    expect(await mediaFiles()).toEqual([IMG1, `${IMG1}.json`]);
+  });
+
+  it("does not pair while it is adopting", async () => {
+    const { server, start } = setup();
+    const { agent } = start();
+    await agent.load();
+    server.pair = vi.fn(server.pair);
+
+    const adopting = agent.adopt(SERVER, given(TOKEN));
+
+    expect(await agent.pair(SERVER, "CODE")).toEqual({ error: "This player is already paired." });
+    await adopting;
+    expect(server.pair).not.toHaveBeenCalled();
   });
 });

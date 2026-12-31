@@ -31,8 +31,8 @@ Directory layout:
 | --- | --- |
 | `src/app/(auth)` | sign-up, sign-in, sign-out, forgot / reset password, invitation accept |
 | `src/app/(app)` | dashboard, locations, screens, users, settings, billing, and five ComingSoon sections |
-| `src/app/api/player` | `pair`, `sync`, `heartbeat`, `events` for the player device protocol |
-| `player` | the program that runs on the Raspberry Pi and the page it shows (see Player) |
+| `src/app/api/player` | `pair`, `sync`, `heartbeat`, `events` for the player device protocol, `enroll` and `checkin` for the Pis LyneSign owns (see Fleet) |
+| `player` | the program that runs on the Raspberry Pi, the page it shows and its root helper (see Player and Fleet) |
 | `src/app/api/health` | liveness probe |
 | `src/lib/db` | `root.ts` (unscoped client), `tenant.ts` (the tenant facade) |
 | `src/lib/auth` | Auth.js config, session helpers, password hashing, request context |
@@ -882,15 +882,17 @@ Installing and operating it: [`../player/README.md`](../player/README.md).
 
 | Path | Contents |
 | --- | --- |
-| `player/agent` | the Node program: pairing, check-ins, media cache, play record queue, local web server |
-| `player/page` | the React page the browser shows: pairing form, playlist player, canvas |
-| `player/shared` | the types the two share |
+| `player/agent` | the Node program: pairing, enrollment, check-ins, media cache, play record queue, local web server |
+| `player/page` | the React page the browser shows: Wi-Fi and pairing forms, playlist player, canvas |
+| `player/helper` | the root helper (see Fleet) |
+| `player/shared` | the types they share |
 | `player/install.sh` | installs or updates the player on a Pi |
 
-**The split.** Only the program talks to the server. It holds the device token and never
-hands it to the page. It listens on `127.0.0.1:8123`, answers only to its own host names,
-takes a `POST` only with the `x-lynesign-player` header and gives no CORS permission. The
-page asks it for the state every 2 seconds and reports what it has shown. Canvases are drawn
+**The split.** Only the program talks to the server, apart from the helper asking whether it
+answers. The program holds the device token and never hands it to the page. It listens on
+`127.0.0.1:8123`, answers only to its own host names, takes a `POST` only with the
+`x-lynesign-player` header and gives no CORS permission. The page asks it for the state every
+2 seconds and reports what it has shown. Canvases are drawn
 by `src/components/player/canvas-player.tsx`, the renderer of the dashboard preview.
 
 **On the card** (`/var/lib/lynesign-player`): the server address, the pairing, the last sync
@@ -898,16 +900,93 @@ answer, the media files by asset id, the sponsor logos, and the unsent play reco
 power cut leaves the old value or the new one. New content is downloaded whole before the
 screen switches to it, and only a "token not recognized" answer from the server erases it.
 
-**Build.** `npm run player:build` writes `player/dist`: `agent.mjs` (bundled by esbuild, no
-packages to install on the Pi), `page/` (built by Vite) and `install.sh`. It needs Node
-18.15 or later on the Pi.
+**Build.** `npm run player:build` writes `player/dist`: `agent.mjs` and `helper.mjs` (bundled by
+esbuild, no packages to install on the Pi), `page/` (built by Vite), `install.sh`, `kiosk.sh`,
+`splash/`, `release-key.pub` and `version` (`YYYYMMDD.HHMM` in UTC). The server address is
+built in from `LYNESIGN_SERVER_URL`. It needs Node 18.15 or later on the Pi.
 
 **On the Pi.** A systemd service runs the program and always restarts it. The desktop logs in
 by itself, and labwc's `autostart` runs a loop that waits for the program to answer, opens
 Chromium full screen, and opens it again if it exits.
 
 **End to end.** `src/test/e2e/player.spec.ts` runs the built program against the app through a
-proxy that it cuts, with the page in a real browser.
+proxy that it cuts, with the page in a real browser. `src/test/e2e/fleet.spec.ts` takes one
+from license code to retirement.
+
+## Fleet
+
+LyneSign owns the Raspberry Pis and TVs, ships them to customers whose networks it cannot reach,
+and manages them from `/admin`. The Pi only connects out. Design:
+[`specs/2026-12-30-fleet-inventory-updates-design.md`](specs/2026-12-30-fleet-inventory-updates-design.md).
+
+**Data.** Migrations `prisma/migrations/20261230*`. These are platform tables: no
+`organizationId`, no row-level security, reached through the root client. Every change writes an
+`AuditLog` entry with no organization.
+
+| Table | Holds |
+| --- | --- |
+| `Device` | one Pi: serial, tag, notes, key hash, the screen it plays, its last report, any command or release waiting |
+| `LicenseCode` | a one-time code, hashed, perhaps with the screen the Pi is to play |
+| `Tv` | a TV entered by hand, and the Pi it is with |
+| `Release` | a published player version and where its file is stored |
+
+### Device identity
+
+A Pi's identity is separate from any screen. An Owner or Manager creates a license code (12
+characters, shown once, valid until used or cancelled). The player sends it to
+`POST /api/player/enroll` with the Pi's serial number and, if it is already paired, its screen
+token. It gets back a device key, which it keeps in `identity.json`, readable by the player alone;
+the server stores only its hash. A serial seen before keeps its row and gets a new key.
+
+An enrolled Pi refuses screen pairing codes, and uses `https` except to `localhost`, `*.local` and
+private network addresses. Retiring a Pi revokes its key and ends the screen token it was given
+(`Device.screenTokenHash`), never another player's.
+
+### Check-in
+
+Every 60 seconds an enrolled Pi sends `POST /api/player/checkin` with its key and a report:
+model, OS and player versions, uptime, temperature, power flags, free space, network and the TV
+on its HDMI port (`src/lib/devices/checkin.ts`). The reply carries:
+
+- the screen: keep the token it has, use a new one, or none;
+- the location's time zone, when it names a real zone other than UTC (`realTimeZone` in
+  `src/lib/devices/timing.ts`, which Admin also goes by before giving a Pi a screen);
+- a waiting command (restart player or restart Pi), dropped after 15 minutes;
+- a release to install: between 02:00 and 03:59 there, or at once for a Pi with no screen.
+  "Install now" does the same for 15 minutes from the order (`Device.releaseOrderedAt`), after
+  which the release waits for the night.
+
+Whatever writes a Pi's assignment takes the `Device` row before the `Screen`. A Pi that loses its
+screen erases it at its next check-in, so `assignDevice` takes a screen from another Pi only when
+told that the move is confirmed.
+
+### Releases
+
+`npm run player:release` packs `agent.mjs`, `kiosk.sh`, `splash.png` and the page into one file
+signed with an Ed25519 key that never reaches the server (`src/lib/releases/format.ts`). An Owner
+uploads it; the server publishes it only if the signature holds and the version is new. Sending
+it to Pis is a one-time order, over once a Pi reports a version other than the one it ran then.
+
+### Helper
+
+The player runs as an unprivileged user. `helper.mjs`, run by systemd as root, does four things
+for it: install a release, set the time zone, join a Wi-Fi network and restart the Pi. The player
+leaves a request file in its data folder, which the helper treats as untrusted, and checks a
+release's signature itself against the key on the card.
+
+Versions sit side by side in `/opt/lynesign-player/releases`, and the link `current` moves in one
+rename, so a power cut leaves a whole version. A new version is on trial until it has shown its
+page and checked in. After 10 minutes with the server reachable, or at the third start, the old
+version returns and the new one is not tried again by itself. The trial is held while the Pi has
+checked in but has no display. The helper is not part of a release.
+
+### On the Pi
+
+`install.sh` also sets up unattended Debian security updates with a restart at 03:00, a nightly
+Chromium update, and Raspberry Pi Connect, which is the way into a shipped Pi: `--ship` turns SSH
+off, and only when Connect is signed in. The splash screen's initrd is rebuilt only when the theme
+files change. Kernel and firmware are updated by hand. Preparing, shipping and publishing are in
+[`../player/README.md`](../player/README.md).
 
 ## Screen breaks
 
@@ -985,6 +1064,9 @@ who is not on the team. What each may do is one table, `src/lib/platform/permiss
 | Make an account free, or change a free one | `plan.free` | Yes | No | No |
 | Manage the admin team | `team.manage` | Yes | No | No |
 | Manage breaks and sponsors | `breaks.manage` | Yes | Yes | No |
+| See devices, TVs and releases | `devices.view` | Yes | Yes | Yes |
+| Manage devices and TVs | `devices.manage` | Yes | Yes | No |
+| Publish and send releases | `releases.publish` | Yes | No | No |
 
 Every read and action calls `requirePlatform(permission)`, or checks `platformCan` for the
 limits inside one (`lib/admin/organizations`, `lib/platform/team`). The pages show only the
@@ -1082,6 +1164,9 @@ an existing row already miss it through the tenant client.
 | `SEED_SUPERADMIN_EMAIL` | Platform Owner address for `db:seed` | Optional, defaults to `admin@lynesign.local`. |
 | `SEED_SUPERADMIN_PASSWORD` | Platform Owner password for `db:seed` | Required when `NODE_ENV=production`; without it the seed skips the Owner instead of using the dev default. |
 | `WEATHER_USER_AGENT` | How the server names itself to the US National Weather Service | Optional, defaults to `LyneSign-signage`. Never a person's email address. |
+| `LYNESIGN_SERVER_URL` | Server address built into the player | Read by `player:build` and `player:release` from the shell or `.env`, not by the app. |
+| `LYNESIGN_RELEASE_PUBLIC_KEY` | Public key an uploaded release is checked against, as PEM text | Optional, defaults to the file `player/release-key.pub`. |
+| `LYNESIGN_RELEASE_KEY` | Path of the private release signing key | Optional, on the team's computer only, defaults to `~/.lynesign/release-key.pem`. Never on the server. |
 | `E2E_BUILD` | Set by the Playwright web server only | Switches `next.config.ts` off `output: "standalone"` so `next start` works. |
 | `STORAGE_ENDPOINT` | S3-compatible endpoint URL | Set for MinIO (local dev, test, CI); unset for real AWS S3. Its presence also switches the client to path-style addressing. |
 | `STORAGE_REGION` | S3 region | Defaults to `us-east-1`. |

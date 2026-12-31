@@ -18,3 +18,4 @@ next-env.d.ts
 
 # built player
 /player/dist/
+/player/release/

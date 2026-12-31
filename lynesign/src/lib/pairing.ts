@@ -9,17 +9,34 @@ import { createHmac, randomBytes, randomInt } from "node:crypto";
  * digest, so a database leak never yields a usable token. `APP_ENCRYPTION_KEY`
  * is the HMAC key; it is required, and a missing value fails loud rather than
  * silently hashing under an empty key.
+ *
+ * A Pi LyneSign owns also has a key of its own, which it gets by sending a
+ * one-time license code. Codes and keys are stored hashed in the same way.
  */
 
 // No O, 0, I, or 1: those glyphs are indistinguishable on a low-resolution
 // screen read from across a room.
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+function randomCode(length: number): string {
+  let out = "";
+  for (let i = 0; i < length; i++) out += ALPHABET[randomInt(ALPHABET.length)];
+  return out;
+}
+
 /** An 8-character pairing code drawn from an unambiguous alphabet (`^[A-Z2-9]{8}$`). */
 export function generatePairingCode(): string {
-  let out = "";
-  for (let i = 0; i < 8; i++) out += ALPHABET[randomInt(ALPHABET.length)];
-  return out;
+  return randomCode(8);
+}
+
+/** A 12-character license code from the same alphabet. */
+export function generateLicenseCode(): string {
+  return randomCode(12);
+}
+
+/** A typed code as it was generated: upper case, without spaces or dashes. */
+export function normalizeCode(raw: string): string {
+  return raw.replace(/[\s-]/g, "").toUpperCase();
 }
 
 /** HMAC-SHA256 hex digest of a raw device token, keyed by `APP_ENCRYPTION_KEY`. */

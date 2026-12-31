@@ -18,6 +18,9 @@ const TABLE: Record<PlatformPermission, PlatformRole[]> = {
   "org.suspend": ["OWNER", "MANAGER"],
   "team.manage": ["OWNER"],
   "breaks.manage": ["OWNER", "MANAGER"],
+  "devices.view": ["OWNER", "MANAGER", "SUPPORT"],
+  "devices.manage": ["OWNER", "MANAGER"],
+  "releases.publish": ["OWNER"],
 };
 
 const ROLES: PlatformRole[] = ["OWNER", "MANAGER", "SUPPORT"];

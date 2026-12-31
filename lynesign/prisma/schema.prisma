@@ -346,6 +346,9 @@ model Screen {
 
   playbackEvents PlaybackEvent[]
 
+  device       Device?
+  licenseCodes LicenseCode[]
+
   @@index([organizationId])
   @@index([locationId])
   @@index([playlistId])
@@ -968,4 +971,80 @@ model BreakSettings {
   id           String @id
   everyMinutes Int    @default(3)
   seconds      Int    @default(15)
+}
+
+/// A Raspberry Pi LyneSign owns. Global: no `organizationId`, its customer is the
+/// one whose screen it holds. It has a key of its own, stored hashed, so deleting
+/// the screen leaves the Pi manageable. A retired Pi has no key.
+model Device {
+  id                 String    @id @default(cuid())
+  serial             String    @unique
+  tag                String?
+  notes              String?
+  keyHash            String?   @unique
+  screenId           String?   @unique
+  /// The hash of the screen token this Pi was last given, the only one that
+  /// unassigning, moving or retiring it may end.
+  screenTokenHash    String?
+  lastSeenAt         DateTime? @db.Timestamptz(3)
+  /// What the Pi last reported about itself.
+  report             Json?
+  /// A release sent to this Pi and not yet installed, and the version the Pi
+  /// reported when it was sent. The order is over once it reports another.
+  releaseId          String?
+  releaseFromVersion String?
+  /// When it was sent: "install now" holds for only a while after that.
+  releaseOrderedAt   DateTime? @db.Timestamptz(3)
+  installNow         Boolean   @default(false)
+  /// A command waiting for the Pi, and when it was given.
+  command            String?
+  commandAt          DateTime? @db.Timestamptz(3)
+  retiredAt          DateTime? @db.Timestamptz(3)
+  enrolledAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  screen       Screen?       @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  licenseCodes LicenseCode[]
+  tv           Tv?
+}
+
+/// A player release LyneSign signed, sent to Pis by `Device.releaseId`. Global:
+/// no `organizationId`.
+model Release {
+  id         String   @id @default(cuid())
+  version    String   @unique
+  storageKey String
+  sizeBytes  Int
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// A one-time code that enrols a Pi, stored hashed and valid until used or
+/// cancelled. Global: no `organizationId`. `hint` is its last four characters.
+model LicenseCode {
+  id              String    @id @default(cuid())
+  codeHash        String    @unique
+  hint            String
+  /// The screen the Pi is to play, when the code was made for one.
+  screenId        String?
+  createdByUserId String
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  usedAt          DateTime? @db.Timestamptz(3)
+  cancelledAt     DateTime? @db.Timestamptz(3)
+  deviceId        String?
+
+  screen Screen? @relation(fields: [screenId], references: [id], onDelete: SetNull)
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+}
+
+/// A TV LyneSign owns, entered by hand. Global: no `organizationId`.
+model Tv {
+  id         String   @id @default(cuid())
+  make       String
+  model      String
+  sizeInches Int?
+  serial     String?
+  notes      String?
+  deviceId   String?  @unique
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 }

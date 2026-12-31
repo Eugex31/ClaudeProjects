@@ -80,6 +80,23 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    tables and their platform audit entries. `breakSettings()` and
  *    `activeSponsors()` are read for a screen and check nothing; every other
  *    export calls `requirePlatform()` first.
+ *  - `src/lib/platform/devices.ts` -- the global `Device` and `LicenseCode` tables
+ *    and their platform audit entries, the team's names for those entries, a
+ *    `Screen` or `Location` of any customer found by id to give to a Pi (a new
+ *    screen carries the `organizationId` of its location), every customer's
+ *    locations and screens to choose from, the version of the global `Release`
+ *    sent to a Pi, and the screen a token names at enrolment. `enrolDevice()` and
+ *    `deviceFromKey()` are a Pi's, let in by its license code or key; every other
+ *    export calls `requirePlatform()` first.
+ *  - `src/lib/platform/releases.ts` -- the global `Release` table, the release
+ *    sent to each `Device`, and their platform audit entries; every export calls
+ *    `requirePlatform()` first.
+ *  - `src/lib/platform/tvs.ts` -- the global `Tv` table and its platform audit
+ *    entries; every export calls `requirePlatform()` first.
+ *  - `src/lib/devices/checkin.ts` -- an enrolled Pi's own `Device` row, the
+ *    `Screen` it is assigned, found by id, which it gets a new token for, and
+ *    the global `Release` it was sent. The route lets the Pi in by its key
+ *    before calling.
  *  - `src/lib/audit/index.ts` -- the unscoped fallback path for audit rows that
  *    have no organization (platform-level events).
  *  - `src/lib/email/index.ts` -- `OutboundEmail` is a global, non-tenant queue.

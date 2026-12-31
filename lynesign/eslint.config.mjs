@@ -34,6 +34,20 @@ const RAW_PRISMA_ALLOWED = [
   // Global Sponsor and BreakSettings tables and platform audit entries; a change
   // or a list requires `breaks.manage`, the two reads a screen needs do not.
   "src/lib/platform/sponsors.ts",
+  // Global Device and LicenseCode tables, platform audit entries, and a
+  // customer's screen or location found by id; a change requires
+  // `devices.manage`, and a Pi is let in by its license code or its key.
+  "src/lib/platform/devices.ts",
+  // The global Release and Device tables and platform audit entries; publishing
+  // or sending requires `releases.publish`, a list `devices.view`.
+  "src/lib/platform/releases.ts",
+  // The global Tv table and its platform audit entries; a change requires
+  // `devices.manage`, a list `devices.view`.
+  "src/lib/platform/tvs.ts",
+  // An enrolled Pi's check-in: its global Device row, the screen it is assigned
+  // and the global Release it was sent, found by id. The route has matched the
+  // Pi's key.
+  "src/lib/devices/checkin.ts",
   // Unscoped fallback for platform-level audit rows with no organization.
   "src/lib/audit/index.ts",
   // OutboundEmail is a global, non-tenant queue.

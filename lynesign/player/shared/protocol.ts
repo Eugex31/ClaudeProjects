@@ -12,7 +12,14 @@ export type PlayableContent =
   | { kind: "idle" };
 
 export type PlayerState =
-  | { status: "unpaired"; serverUrl: string }
+  /** `connected` says whether a cable or Wi-Fi has given the Pi an address. */
+  | { status: "unpaired"; serverUrl: string; serial: string; connected: boolean }
+  /**
+   * Enrolled with LyneSign, which has not given it a screen. `refused` says that
+   * LyneSign no longer accepts its key, so that it needs a new license code.
+   * `online` says that the last check-in reached LyneSign.
+   */
+  | { status: "waiting"; serial: string; connected: boolean; refused: boolean; online: boolean }
   | {
       status: "ready";
       online: boolean;
@@ -21,6 +28,37 @@ export type PlayerState =
       /** What to show between the items of a playlist, or null for no breaks. */
       breaks: PlayerBreaks | null;
     };
+
+/** A Wi-Fi network in range. `signal` is its strength, up to 100. */
+export type Network = { ssid: string; signal: number };
+
+/**
+ * What the agent asks the root helper to do. Each request is a file of its own,
+ * `requests/<id>.json` in the player's data folder.
+ */
+export type HelperRequest = {
+  id: string;
+  /** Which start of the Pi it was made in, and how many seconds after it. */
+  made?: { boot: string; uptime: number };
+} & (
+  /** `file` is the name of a release in `incoming/`, `<version>.lsrelease`. */
+  | { action: "install"; file: string }
+  | { action: "timezone"; zone: string }
+  | { action: "wifi"; ssid: string; password: string }
+  | { action: "reboot" }
+);
+
+/**
+ * That the player has checked in while no display was connected, so that the
+ * helper neither keeps nor undoes a new version meanwhile. `no-display.json` in
+ * the player's data folder.
+ */
+export type NoDisplayNote = {
+  version: string;
+  /** As in a request: which start of the Pi, and how many seconds after it. */
+  boot: string;
+  uptime: number;
+};
 
 /** A break as the page is to show it now. */
 export type PlayerBreaks = {

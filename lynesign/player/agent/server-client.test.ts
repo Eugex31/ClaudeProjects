@@ -73,6 +73,15 @@ describe("createServerClient", () => {
     ]);
   });
 
+  it("follows no redirect with a license code or a Pi's key", async () => {
+    const { fetch, client } = clientFor(() => json(200, {}));
+
+    await client.enrol("CODE", "serial", null);
+    await client.checkIn("key", {} as never);
+
+    expect(fetch.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error"]);
+  });
+
   it("reads only a 401 of type unauthorized as unpaired", async () => {
     const answer = async (body: unknown) => (await clientFor(() => json(401, body)).client.sync(TOKEN)).kind;
 

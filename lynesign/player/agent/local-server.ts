@@ -10,9 +10,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream";
 
+import { normalizeCode } from "../../src/lib/pairing";
 import type { AiredReport } from "../shared/protocol";
 import { ALREADY_PAIRED, type createAgent } from "./agent";
+import { MANAGED, type createFleet } from "./fleet";
 import type { createMediaCache } from "./media";
+import type { createWifi } from "./wifi";
 
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1)(:\d+)?$/i;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -29,12 +32,41 @@ const CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+/** A license code. A screen's pairing code is shorter. */
+const LICENSE_CODE_LENGTH = 12;
+
 type Agent = ReturnType<typeof createAgent>;
+type Fleet = ReturnType<typeof createFleet>;
 type Media = ReturnType<typeof createMediaCache>;
+type Wifi = ReturnType<typeof createWifi>;
 type ServedFile = { path: string; size: number; contentType: string };
 
-export function createLocalServer(agent: Agent, media: Media, pageDir: string) {
+export function createLocalServer(
+  agent: Agent,
+  media: Media,
+  pageDir: string,
+  fleet: Fleet,
+  wifi: Wifi,
+) {
   const root = resolve(pageDir);
+
+  /** Otherwise the screen waits, and shows as not heard from, until the next timed check-in. */
+  function checkNow(): void {
+    fleet.checkInOnce().catch((err) => console.error("Reporting to LyneSign failed.", err));
+    agent.syncOnce().catch((err) => console.error("Checking in failed.", err));
+    agent.heartbeatOnce().catch((err) => console.error("Sending the heartbeat failed.", err));
+  }
+
+  async function joinNetwork(res: ServerResponse, body: Record<string, unknown> | null) {
+    const { ssid, password } = body ?? {};
+    if (typeof ssid !== "string" || typeof password !== "string") {
+      return sendError(res, 400, "Choose a network and enter its password.");
+    }
+    const result = await wifi.connect(ssid, password);
+    if ("error" in result) return sendJson(res, 400, result);
+    checkNow();
+    sendJson(res, 200, result);
+  }
 
   async function pair(res: ServerResponse, body: Record<string, unknown> | null) {
     const { serverUrl, pairingCode } = body ?? {};
@@ -42,26 +74,29 @@ export function createLocalServer(agent: Agent, media: Media, pageDir: string) {
       return sendError(res, 400, "Enter the server address and the pairing code.");
     }
 
+    const license = normalizeCode(pairingCode).length === LICENSE_CODE_LENGTH;
     let result;
     try {
-      result = await agent.pair(serverUrl, pairingCode);
+      result = license
+        ? await fleet.enrol(serverUrl, pairingCode)
+        : await fleet.pair(serverUrl, pairingCode);
     } catch (err) {
-      console.error("Saving the pairing failed.", err);
+      console.error(`Saving the ${license ? "license" : "pairing"} failed.`, err);
       // The server has accepted the code, so it cannot be used again.
       return sendError(
         res,
         500,
-        "The pairing could not be saved on this player. Create a new pairing code.",
+        license
+          ? "The license could not be saved on this player. Create a new license code."
+          : "The pairing could not be saved on this player. Create a new pairing code.",
       );
     }
     if ("error" in result) {
-      return sendJson(res, result.error === ALREADY_PAIRED ? 409 : 400, result);
+      const conflict = result.error === ALREADY_PAIRED || result.error === MANAGED;
+      return sendJson(res, conflict ? 409 : 400, result);
     }
 
-    // Otherwise the screen stays idle, and shows as not heard from, until the
-    // next timed check-in.
-    agent.syncOnce().catch((err) => console.error("Checking in failed.", err));
-    agent.heartbeatOnce().catch((err) => console.error("Sending the heartbeat failed.", err));
+    checkNow();
     sendJson(res, 200, result);
   }
 
@@ -77,6 +112,7 @@ export function createLocalServer(agent: Agent, media: Media, pageDir: string) {
         return sendError(res, 403, "This request is not allowed.");
       }
       if (path === "/pair") return pair(res, await readObject(req));
+      if (path === "/wifi") return joinNetwork(res, await readObject(req));
       if (path === "/aired") {
         const report = await readObject(req);
         if (report === null) return sendError(res, 400, "The report is not valid.");
@@ -93,8 +129,9 @@ export function createLocalServer(agent: Agent, media: Media, pageDir: string) {
       // Only the page sends this header. The kiosk and install scripts ask too.
       const showing = req.headers["x-lynesign-showing"];
       if (showing === "content" || showing === "idle") agent.pagePolled(showing);
-      return sendJson(res, 200, agent.state());
+      return sendJson(res, 200, fleet.state());
     }
+    if (path === "/networks") return sendJson(res, 200, { networks: await wifi.networks() });
     // Read by the kiosk script, which reopens a browser whose page has gone silent.
     if (path === "/page-alive") return sendJson(res, 200, { alive: agent.pageAlive() });
 

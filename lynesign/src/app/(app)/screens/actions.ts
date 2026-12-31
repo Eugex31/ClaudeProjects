@@ -97,24 +97,32 @@ export async function createScreen(
 /**
  * Issues a fresh pairing code for an existing screen, unpairing it: the current
  * device token hash is cleared and the status returns to `UNPAIRED`, so the old
- * player can no longer authenticate. Gated by `requireRole("screen.pair")`.
+ * player can no longer authenticate. A screen a LyneSign Pi holds keeps both,
+ * and the Pi plays on until another device pairs with the code. Gated by
+ * `requireRole("screen.pair")`.
  */
 export async function regeneratePairingCode(
   screenId: string,
 ): Promise<{ error?: string; pairingCode?: string }> {
   const ctx = await requireRole("screen.pair");
 
+  const screen = await ctx.db.screen.findUnique({
+    where: { id: screenId },
+    select: { device: { select: { id: true } } },
+  });
+  const unpair = screen?.device ? {} : { status: "UNPAIRED" as const, deviceTokenHash: null };
+
   let updated;
   try {
     updated = await ctx.db.screen.update({
       where: { id: screenId },
-      data: { pairingCode: generatePairingCode(), status: "UNPAIRED", deviceTokenHash: null },
+      data: { pairingCode: generatePairingCode(), ...unpair },
     });
   } catch (err) {
     if (isUniqueViolation(err)) {
       updated = await ctx.db.screen.update({
         where: { id: screenId },
-        data: { pairingCode: generatePairingCode(), status: "UNPAIRED", deviceTokenHash: null },
+        data: { pairingCode: generatePairingCode(), ...unpair },
       });
     } else if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
       return { error: "That screen is no longer available." };

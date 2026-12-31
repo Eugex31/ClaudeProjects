@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-03-01T12:00:00Z"));
   requests = [];
   agent = {
-    state: { status: 200, body: { status: "unpaired", serverUrl: "" } },
+    state: { status: 200, body: { status: "unpaired", serverUrl: "", connected: true } },
     pair: { status: 200, body: { ok: true } },
     aired: { status: 204, body: null },
   };
@@ -113,7 +113,10 @@ const picture: CanvasManifestFrame = {
 
 describe("App", () => {
   it("shows the pairing form when unpaired and shows the server's error", async () => {
-    agent.state = { status: 200, body: { status: "unpaired", serverUrl: "http://old.test" } };
+    agent.state = {
+      status: 200,
+      body: { status: "unpaired", serverUrl: "http://old.test", connected: true },
+    };
     agent.pair = { status: 400, body: { error: "That pairing code was not recognized." } };
     const view = await open();
 
@@ -123,7 +126,7 @@ describe("App", () => {
 
     fireEvent.change(address, { target: { value: " http://signs.test " } });
     // Codes are uppercase and matched exactly, however they are typed.
-    fireEvent.change(view.getByLabelText("Pairing code"), { target: { value: " abc123 " } });
+    fireEvent.change(view.getByLabelText("License code or screen pairing code"), { target: { value: " abc123 " } });
     fireEvent.click(view.getByRole("button", { name: "Pair" }));
     await advance(0);
 
@@ -145,7 +148,7 @@ describe("App", () => {
     const view = await open();
 
     fireEvent.change(view.getByLabelText("Server address"), { target: { value: "signs.test" } });
-    fireEvent.change(view.getByLabelText("Pairing code"), { target: { value: "ABC123" } });
+    fireEvent.change(view.getByLabelText("License code or screen pairing code"), { target: { value: "ABC123" } });
     fireEvent.click(view.getByRole("button", { name: "Pair" }));
     await advance(0);
 
@@ -162,12 +165,61 @@ describe("App", () => {
     fireEvent.change(view.getByLabelText("Server address"), {
       target: { value: "https://signs.test" },
     });
-    fireEvent.change(view.getByLabelText("Pairing code"), { target: { value: "ABC123" } });
+    fireEvent.change(view.getByLabelText("License code or screen pairing code"), { target: { value: "ABC123" } });
     fireEvent.click(view.getByRole("button", { name: "Pair" }));
     await advance(0);
 
     expect(view.getByText("The player did not answer. Try again.")).toBeDefined();
     expect(view.getByRole("button", { name: "Pair" })).toHaveProperty("disabled", false);
+  });
+
+  it("fills in the server address it is given and sends a license code as typed", async () => {
+    agent.state = {
+      status: 200,
+      body: {
+        status: "unpaired",
+        serverUrl: "https://built.test",
+        serial: "10000000abcdef01",
+        connected: true,
+      },
+    };
+    const view = await open();
+
+    expect((view.getByLabelText("Server address") as HTMLInputElement).value).toBe(
+      "https://built.test",
+    );
+    expect(view.getByText("Serial number: 10000000abcdef01")).toBeDefined();
+    fireEvent.change(view.getByLabelText("License code or screen pairing code"), {
+      target: { value: "abcd-efgh-jklm" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Pair" }));
+    await advance(0);
+
+    expect(JSON.parse(posted("/pair")[0].init!.body as string)).toEqual({
+      serverUrl: "https://built.test",
+      pairingCode: "ABCD-EFGH-JKLM",
+    });
+  });
+
+  it("waits to be set up, with the serial number, until it is given a screen", async () => {
+    agent.state = playlist("k1", [image("a")]);
+    const view = await open();
+
+    agent.state = {
+      status: 200,
+      body: { status: "waiting", serial: "10000000abcdef01", connected: true, online: true },
+    };
+    await advance(2000);
+
+    expect(view.getByText("Waiting to be set up")).toBeDefined();
+    expect(view.getByText("Serial number: 10000000abcdef01")).toBeDefined();
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.queryByLabelText("Server address")).toBeNull();
+    expect((view.container.firstChild as HTMLElement).style.cursor).toBe("none");
+    await advance(2000);
+    expect(
+      new Headers(posted("/state").at(-1)!.init!.headers).get("x-lynesign-showing"),
+    ).toBe("idle");
   });
 
   it("shows the idle screen with no cursor until there is something to play", async () => {

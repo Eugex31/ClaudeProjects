@@ -15,7 +15,10 @@ export type PlatformPermission =
   | "plan.free"
   | "org.suspend"
   | "team.manage"
-  | "breaks.manage";
+  | "breaks.manage"
+  | "devices.view"
+  | "devices.manage"
+  | "releases.publish";
 
 const EVERYONE: PlatformRole[] = ["OWNER", "MANAGER", "SUPPORT"];
 const MANAGERS_UP: PlatformRole[] = ["OWNER", "MANAGER"];
@@ -31,6 +34,9 @@ const ALLOWED: Record<PlatformPermission, PlatformRole[]> = {
   "org.suspend": MANAGERS_UP,
   "team.manage": OWNERS,
   "breaks.manage": MANAGERS_UP,
+  "devices.view": EVERYONE,
+  "devices.manage": MANAGERS_UP,
+  "releases.publish": OWNERS,
 };
 
 export function platformCan(role: PlatformRole | null, permission: PlatformPermission): boolean {
