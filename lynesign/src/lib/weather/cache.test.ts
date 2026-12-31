@@ -41,7 +41,8 @@ const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 let orgId: string;
 
 /** A location already matched to Winter Haven, unless told otherwise. */
-function location(over: Partial<Location> = {}): Promise<Location> {
+// The hours are left out: a row read as null cannot be written back as it is.
+function location(over: Omit<Partial<Location>, "hours"> = {}): Promise<Location> {
   return prisma.location.create({
     data: {
       organizationId: orgId,

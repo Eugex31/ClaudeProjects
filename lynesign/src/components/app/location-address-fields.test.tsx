@@ -64,6 +64,7 @@ describe("LocationAddressFields", () => {
       postalCode: null,
       city: null,
       locale: "en-US",
+      hours: null,
       ...saved,
     };
     render(<LocationAddressFields location={location} />);

@@ -6,6 +6,7 @@ import {
   createLicenseCodeAction,
   retireDeviceAction,
   saveDeviceDetailsAction,
+  saveDeviceHoursAction,
   sendCommandAction,
   unassignDeviceAction,
 } from "@/app/admin/devices/actions";
@@ -19,6 +20,7 @@ vi.mock("@/lib/platform/devices", () => ({
   sendCommand: (...args: unknown[]) => done("sendCommand", ...args),
   retireDevice: (...args: unknown[]) => done("retireDevice", ...args),
   saveDeviceDetails: (...args: unknown[]) => done("saveDeviceDetails", ...args),
+  saveDeviceHours: (...args: unknown[]) => done("saveDeviceHours", ...args),
 }));
 const revalidate = vi.fn();
 vi.mock("next/cache", () => ({
@@ -41,6 +43,7 @@ describe("the device actions", () => {
     ["unassignDevice", ["d1"], () => unassignDeviceAction("d1")],
     ["sendCommand", ["d1", "reboot"], () => sendCommandAction("d1", "reboot")],
     ["retireDevice", ["d1"], () => retireDeviceAction("d1")],
+    ["saveDeviceHours", ["d1", "s1", ""], () => saveDeviceHoursAction("d1", "s1", "")],
     [
       "saveDeviceDetails",
       ["d1", { tag: "A", notes: "" }],

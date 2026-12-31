@@ -134,6 +134,8 @@ export function createLocalServer(
     if (path === "/networks") return sendJson(res, 200, { networks: await wifi.networks() });
     // Read by the kiosk script, which reopens a browser whose page has gone silent.
     if (path === "/page-alive") return sendJson(res, 200, { alive: agent.pageAlive() });
+    // Read by the kiosk script, which turns the picture and the TV off and on.
+    if (path === "/power") return sendJson(res, 200, { power: agent.power() });
 
     const file = path.startsWith("/media/")
       ? await mediaFile(media, path.slice("/media/".length))

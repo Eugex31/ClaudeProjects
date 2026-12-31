@@ -27,7 +27,16 @@ export type PlayerState =
       content: PlayableContent;
       /** What to show between the items of a playlist, or null for no breaks. */
       breaks: PlayerBreaks | null;
+      /** Outside the screen's working hours: nothing is shown or played. */
+      asleep?: true;
     };
+
+/**
+ * What the screen is to do now, which the kiosk script acts on: `sleep` outside
+ * the working hours, `wake` inside them, and `on` when there are none or the
+ * time is not known, so that only a screen put to sleep is touched.
+ */
+export type Power = "sleep" | "wake" | "on";
 
 /** A Wi-Fi network in range. `signal` is its strength, up to 100. */
 export type Network = { ssid: string; signal: number };
@@ -49,9 +58,9 @@ export type HelperRequest = {
 );
 
 /**
- * That the player has checked in while no display was connected, so that the
- * helper neither keeps nor undoes a new version meanwhile. `no-display.json` in
- * the player's data folder.
+ * That the player has checked in while no display was connected, or while its
+ * screen slept, so that the helper neither keeps nor undoes a new version
+ * meanwhile. `no-display.json` in the player's data folder.
  */
 export type NoDisplayNote = {
   version: string;
@@ -83,6 +92,8 @@ export type SyncResponse = {
    * not cost the screen its content.
    */
   breaks?: unknown;
+  /** `ScreenHours`, or null to stay on. Checked apart, as `breaks` is. */
+  hours?: unknown;
 };
 
 /** What the page says is on its screen each time it asks for the state. */

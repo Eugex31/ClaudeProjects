@@ -294,6 +294,8 @@ model Location {
   timeZone        String   @default("UTC")
   locale          String   @default("en-US")
   temperatureUnit String?  @db.Char(1)
+  /// Working hours, as `Week` in `src/lib/hours/week.ts`. Null runs all day.
+  hours           Json?
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
 
@@ -325,6 +327,8 @@ model Screen {
   nowPlaying          Json?
   nowPlayingAt        DateTime?    @db.Timestamptz(3)
   lowSpace            Boolean      @default(false)
+  /// Its own working hours, when not its location's. Null follows the location.
+  hours               Json?
   /// Whether the screen shows breaks between its content.
   breaksEnabled       Boolean      @default(true)
   canvasId            String?

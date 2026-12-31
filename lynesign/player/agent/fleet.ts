@@ -22,7 +22,10 @@ import { createStore } from "./store";
 const IDENTITY = "identity.json";
 /** Read by the helper, which undoes a new version that never writes it. */
 const HEALTHY = "healthy.json";
-/** Read by the helper, which waits with its verdict while this is fresh. */
+/**
+ * Read by the helper, which waits with its verdict while this is fresh. Also
+ * written while the screen sleeps.
+ */
 const NO_DISPLAY = "no-display.json";
 /** How long the helper has to install before the same version is fetched again. */
 const INSTALL_MS = 10 * 60_000;
@@ -261,8 +264,9 @@ export function createFleet(deps: {
     const hardware = await deps.report();
     const failedVersion = await readFailedVersion();
     const display = await deps.display();
-    // With no display the page proves nothing, however long it runs.
-    if (display === false) agent.restartPageRun();
+    // With no display, or asleep, the page proves nothing, however long it runs.
+    const unseen = display === false || agent.power() === "sleep";
+    if (unseen) agent.restartPageRun();
     else {
       await store
         .remove(NO_DISPLAY)
@@ -283,7 +287,7 @@ export function createFleet(deps: {
       refused = false;
       complain(null);
       // Before obeying, which can end the program.
-      if (display === false) await sayNoDisplay(hardware.playerVersion);
+      if (unseen) await sayNoDisplay(hardware.playerVersion);
       else await sayHealthy(hardware.playerVersion);
       await obey(asked.serverUrl, result.data, failedVersion);
     } else if (result.kind === "unpaired") {
@@ -300,7 +304,7 @@ export function createFleet(deps: {
     }
   }
 
-  /** This version has checked in, and there is nothing to show it on. */
+  /** This version has checked in, and nothing it shows can be seen. */
   async function sayNoDisplay(version: string): Promise<void> {
     const note: NoDisplayNote = { version, ...(await now()) };
     await store

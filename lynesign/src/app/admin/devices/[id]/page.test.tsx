@@ -42,7 +42,7 @@ const pi: DeviceDetail = {
     screenId: "s1",
     failedVersion: "1.3.0",
   },
-  screen: { name: "Front", location: "Lobby", customer: "Acme" },
+  screen: { id: "s1", name: "Front", location: "Lobby", customer: "Acme", hours: null },
   tv: { make: "Samsung", model: "QM43C entered", sizeInches: 43, serial: "SN1" },
   pendingRelease: null,
   needsTimeZone: false,

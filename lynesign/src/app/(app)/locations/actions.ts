@@ -6,6 +6,7 @@ import { stalePage } from "@/lib/auth/stale-page";
 import { assertCanAddLocation } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
+import { BAD_HOURS, hoursColumn } from "@/lib/hours/column";
 import { placeLocation } from "@/lib/places/location-address";
 import { lookupZip } from "@/lib/places/zips";
 import { locationSchema } from "@/lib/validation/locations";
@@ -17,6 +18,17 @@ function parseLocation(formData: FormData) {
     if (typeof value === "string" && value.trim() !== "") raw[key] = value;
   }
   return locationSchema.safeParse(raw);
+}
+
+/**
+ * The working hours to save. A form that does not ask for them leaves them as
+ * they are.
+ */
+function parseHoursField(formData: FormData) {
+  const field = formData.get("hours");
+  if (field === null) return { hours: undefined };
+  const hours = hoursColumn(field);
+  return hours === null ? { error: BAD_HOURS } : { hours };
 }
 
 /** The time zone a ZIP code sets, for the form to show, or null. */
@@ -51,6 +63,8 @@ export async function createLocation(
     };
   }
   const { name, parentId, locale, addressLine2 } = parsed.data;
+  const hours = parseHoursField(formData);
+  if ("error" in hours) return hours;
 
   if (parentId) {
     const parent = await ctx.db.location.findUnique({ where: { id: parentId } });
@@ -76,6 +90,7 @@ export async function createLocation(
       parentId,
       locale,
       addressLine2,
+      ...hours,
       ...placed.data,
     },
   });
@@ -116,6 +131,8 @@ export async function updateLocation(
     };
   }
   const { name, parentId, locale } = parsed.data;
+  const hours = parseHoursField(formData);
+  if ("error" in hours) return hours;
 
   const locations = await ctx.db.location.findMany();
   const byId = new Map(locations.map((location) => [location.id, location]));
@@ -141,7 +158,7 @@ export async function updateLocation(
 
   await ctx.db.location.update({
     where: { id: locationId },
-    data: { name, parentId: parentId ?? null, locale, ...placed.data },
+    data: { name, parentId: parentId ?? null, locale, ...hours, ...placed.data },
   });
 
   await writeAudit({

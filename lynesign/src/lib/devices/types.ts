@@ -3,6 +3,7 @@
  * asks for. Types only, so that the player can import them.
  */
 
+import type { Week } from "@/lib/hours/week";
 import type { DEVICE_COMMANDS, DEVICE_STATES } from "@/lib/validation/devices";
 
 /** Online means the Pi checked in within the last 3 minutes. */
@@ -34,7 +35,13 @@ export type DeviceDetail = {
   enrolledAt: Date;
   retiredAt: Date | null;
   report: DeviceReport | null;
-  screen: { name: string; location: string; customer: string } | null;
+  screen: {
+    id: string;
+    name: string;
+    location: string;
+    customer: string;
+    hours: Week | null;
+  } | null;
   /** A release sent to the Pi that it has yet to install. */
   pendingRelease: string | null;
   /** It waits because the screen's location has no real time zone to install it by. */

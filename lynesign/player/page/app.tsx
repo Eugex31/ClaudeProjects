@@ -39,6 +39,9 @@ export function App(): React.JSX.Element {
         <IdleScreen />
       ) : state.status !== "ready" ? (
         <SetupScreen state={state} />
+      ) : state.asleep ? (
+        // Black, and nothing runs: the picture and the TV are turned off too.
+        <div data-idle />
       ) : (
         <Recover key={state.contentKey}>
           <Playback state={state} breakLogRef={breakLogRef} />

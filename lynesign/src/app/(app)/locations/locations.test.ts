@@ -409,3 +409,55 @@ describe("the Locations page", () => {
     ]);
   });
 });
+
+describe("a location's working hours", () => {
+  const week = [null, [600, 1080], [600, 1320], null, null, null, null];
+
+  async function savedHours(hours?: string) {
+    const org = await prisma.organization.create({
+      data: { name: "Hours", slug: `hours-${Date.now()}-${Math.random().toString(36).slice(2)}` },
+    });
+    const row = await prisma.location.create({
+      data: {
+        organizationId: org.id,
+        name: "Shop",
+        region: "outside",
+        timeZone: "Europe/London",
+        hours: week,
+      },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    const { updateLocation } = await import("@/app/(app)/locations/actions");
+    const fd = new FormData();
+    fd.set("name", "Shop");
+    fd.set("region", "outside");
+    fd.set("timeZone", "Europe/London");
+    if (hours !== undefined) fd.set("hours", hours);
+    const result = await updateLocation(org.id, row.id, fd);
+    const after = await prisma.location.findUniqueOrThrow({ where: { id: row.id } });
+    return { result, hours: after.hours };
+  }
+
+  it("are saved as the form sends them", async () => {
+    const next = [[0, 0], null, null, null, null, null, null];
+    expect((await savedHours(JSON.stringify(next))).hours).toEqual(next);
+  });
+
+  it("are removed when the form sends none", async () => {
+    expect((await savedHours("")).hours).toBeNull();
+  });
+
+  it("stay as they are when the form does not ask", async () => {
+    expect((await savedHours()).hours).toEqual(week);
+  });
+
+  it.each(["{", "[1,2]", JSON.stringify([[0, 5000], null, null, null, null, null, null])])(
+    "refuses %s and keeps what there was",
+    async (sent) => {
+      const after = await savedHours(sent);
+      expect(after.result.error).toBe("Check the working hours.");
+      expect(after.hours).toEqual(week);
+    },
+  );
+});

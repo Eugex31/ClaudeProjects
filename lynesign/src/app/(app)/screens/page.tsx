@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/app/empty-state";
 import { ScreenForm } from "@/components/app/screen-form";
 import { ScreensTable, type ScreenTableRow } from "@/app/(app)/screens/screens-table";
 import { shownStatus } from "@/lib/screens/status";
+import { parseWeek } from "@/lib/hours/week";
 
 export const metadata = { title: "Screens" };
 
@@ -114,6 +115,7 @@ export default async function ScreensPage() {
     nowPlaying: nowPlayingLabel(reported[i], names),
     lowSpace: screen.lowSpace,
     breaksEnabled: screen.breaksEnabled,
+    hours: parseWeek(screen.hours),
   }));
 
   return (

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getAccessState } from "@/lib/access";
 import { breakPlanFor } from "@/lib/breaks/plan";
 import { prisma } from "@/lib/db/root";
+import { hoursOfScreen } from "@/lib/hours/of-screen";
 import {
   resolveScreenPlayback,
   type ResolvedPlayback,
@@ -43,6 +44,9 @@ import { withRequestId } from "@/lib/logging";
  * position order, each resolved to a ready, non-archived asset with a freshly
  * signed download URL.
  *
+ * `hours` is when the player is to be awake, with the clock they are read by, or
+ * null for always. A player sleeps outside them.
+ *
  * `breaks` is what to show between the items of that playlist, and null for every
  * other answer: a canvas, nothing to show, breaks switched off or no weather.
  * Working it out never fails the sync.
@@ -60,9 +64,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         throw new ForbiddenError("This screen may not sync.");
       }
 
+      const location = await prisma.location.findUnique({
+        where: { id: screen.locationId },
+        select: { hours: true, timeZone: true },
+      });
       const base = {
         screenId: screen.id,
         pollIntervalSeconds: screen.pollIntervalSeconds,
+        hours: hoursOfScreen(screen.hours, location),
       };
 
       const now = new Date();

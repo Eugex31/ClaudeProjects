@@ -652,6 +652,12 @@ describe("the page", () => {
     expect(polled.mock.calls).toEqual([["content"], ["idle"]]);
   });
 
+  it("tells the kiosk to leave the screen on when there are no hours", async () => {
+    const { send } = await setup();
+    expect((await send("/power")).body).toBe('{"power":"on"}');
+    expect((await send("/power", { headers: { host: "evil.example" } })).status).toBe(403);
+  });
+
   it("says whether the page has polled in the last minute", async () => {
     const { server, send } = await setup();
     const alive = async () => JSON.parse((await send("/page-alive")).body);

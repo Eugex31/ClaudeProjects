@@ -28,6 +28,8 @@ import { generateLicenseCode, hashDeviceToken, newDeviceToken, normalizeCode } f
 import { assertCanAddScreen } from "@/lib/plan-limits";
 import { DEVICE_COMMANDS, deviceDetailsSchema } from "@/lib/validation/devices";
 import { screenSchema } from "@/lib/validation/screens";
+import { BAD_HOURS, hoursColumn, NO_CLOCK } from "@/lib/hours/column";
+import { parseWeek } from "@/lib/hours/week";
 
 const NO_SCREEN = "That screen no longer exists.";
 const NO_LOCATION = "That location no longer exists.";
@@ -391,7 +393,9 @@ export async function deviceDetail(id: string): Promise<DeviceDetail | null> {
     include: {
       screen: {
         select: {
+          id: true,
           name: true,
+          hours: true,
           location: { select: { name: true, timeZone: true } },
           organization: { select: { name: true } },
         },
@@ -435,9 +439,11 @@ export async function deviceDetail(id: string): Promise<DeviceDetail | null> {
     retiredAt,
     report: reportOf(device),
     screen: screen && {
+      id: screen.id,
       name: screen.name,
       location: screen.location.name,
       customer: screen.organization.name,
+      hours: parseWeek(screen.hours),
     },
     ...update,
     needsTimeZone:
@@ -669,6 +675,42 @@ export async function retireDevice(id: string): Promise<{ error?: string }> {
     });
     await endToken(tx, device);
     await record(tx, { type: "USER", id: caller.id }, "device.retire", "Device", id, {
+      serial: device.serial,
+      screenId: device.screenId,
+    });
+    return {};
+  });
+}
+
+/**
+ * Gives the screen a Pi plays working hours of its own, or with an empty
+ * `field` those of its location. `screenId` is the screen the page showed: a Pi
+ * moved since then may be another customer's, and is left alone.
+ */
+export async function saveDeviceHours(
+  id: string,
+  screenId: string,
+  field: string,
+): Promise<{ error?: string }> {
+  const caller = await requirePlatform("devices.manage");
+  const hours = hoursColumn(field);
+  if (hours === null) return { error: BAD_HOURS };
+
+  return prisma.$transaction(async (tx) => {
+    const device = await hold(tx, id);
+    if (!device) return { error: NO_DEVICE };
+    if (!device.screenId || device.screenId !== screenId) {
+      return { error: "This Pi has another screen now. Reload the page." };
+    }
+    if (Array.isArray(hours)) {
+      const screen = await tx.screen.findUniqueOrThrow({
+        where: { id: screenId },
+        select: { location: { select: { timeZone: true } } },
+      });
+      if (!realTimeZone(screen.location.timeZone)) return { error: NO_CLOCK };
+    }
+    await tx.screen.update({ where: { id: screenId }, data: { hours } });
+    await record(tx, { type: "USER", id: caller.id }, "device.hours", "Device", id, {
       serial: device.serial,
       screenId: device.screenId,
     });

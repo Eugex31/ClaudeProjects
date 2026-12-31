@@ -1172,3 +1172,39 @@ describe("with no display connected", () => {
     expect(await noDisplay()).toBeNull();
   });
 });
+
+describe("while the screen sleeps", () => {
+  // Releases are installed at night, when a screen with hours is dark.
+  it("holds a new version's trial until the screen can be seen", async () => {
+    const { fleet, agent, server, pi } = await assigned();
+    // Monday 4 January 2027, 09:00 in Houston, an hour before opening.
+    const start = Date.parse("2027-01-04T15:00:00.000Z");
+    const began = pi.uptime;
+    server.sync = async () =>
+      Response.json(
+        {
+          ...server.content,
+          hours: {
+            timeZone: "America/Chicago",
+            week: [null, [600, 1080], null, null, null, null, null],
+          },
+        },
+        { headers: { date: new Date(start + pi.uptime - began).toUTCString() } },
+      );
+    await agent.syncOnce();
+
+    pollFor(agent, pi, 180_000);
+    await fleet.checkInOnce();
+    expect(await healthy()).toBeNull();
+    expect(await noDisplay()).toMatchObject({ version: "dev" });
+
+    pi.uptime += 60 * 60_000;
+    await fleet.checkInOnce();
+    expect(await noDisplay()).toBeNull();
+    expect(await healthy()).toBeNull();
+
+    pollFor(agent, pi, 130_000);
+    await fleet.checkInOnce();
+    expect(await healthy()).toEqual({ version: "dev" });
+  });
+});

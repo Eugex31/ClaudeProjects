@@ -112,6 +112,22 @@ const picture: CanvasManifestFrame = {
 };
 
 describe("App", () => {
+  it("is black and plays nothing while asleep, then plays again", async () => {
+    const day = playlist("p1", [image("one")]);
+    agent.state = { status: 200, body: { ...(day.body as object), asleep: true } };
+    const view = await open();
+    await advance(30_000);
+
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container.querySelector("[data-idle]")!.textContent).toBe("");
+    expect(posted("/state").at(-1)!.init!.headers).toEqual({ "x-lynesign-showing": "idle" });
+    expect(reports()).toEqual([]);
+
+    agent.state = day;
+    await advance(4_000);
+    expect(view.container.querySelector("img")!.getAttribute("src")).toBe("/media/one");
+  });
+
   it("shows the pairing form when unpaired and shows the server's error", async () => {
     agent.state = {
       status: 200,

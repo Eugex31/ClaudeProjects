@@ -4,6 +4,7 @@ import { format, formatDistanceToNow } from "date-fns";
 import { requirePlatform } from "@/lib/auth/context";
 import type { DeviceDetail, DeviceReport } from "@/lib/devices/types";
 import { formatBytes } from "@/lib/format";
+import { hoursLabel } from "@/lib/hours/week";
 import { deviceDetail, listTargets } from "@/lib/platform/devices";
 import { platformCan } from "@/lib/platform/permissions";
 import { listReleases } from "@/lib/platform/releases";
@@ -19,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { DetailsForm, DeviceActions } from "@/app/admin/devices/[id]/device-view";
+import { DetailsForm, DeviceActions, DeviceHours } from "@/app/admin/devices/[id]/device-view";
 import { DeviceStatus } from "@/app/admin/devices/status";
 
 export const metadata = { title: "Device" };
@@ -31,6 +32,7 @@ const ACTIONS: Record<string, string> = {
   "device.assign": "Assigned to a screen",
   "device.unassign": "Unassigned",
   "device.update": "Tag or notes changed",
+  "device.hours": "Working hours changed",
   "device.retire": "Retired",
 };
 
@@ -192,13 +194,24 @@ export default async function AdminDevicePage({ params }: { params: Promise<{ id
 
       <Section title="Assignment">
         {screen ? (
-          <Facts
-            facts={[
-              ["Customer", screen.customer],
-              ["Location", screen.location],
-              ["Screen", screen.name],
-            ]}
-          />
+          <div className="space-y-3">
+            <Facts
+              facts={[
+                ["Customer", screen.customer],
+                ["Location", screen.location],
+                ["Screen", screen.name],
+                ["Working hours", hoursLabel(screen.hours)],
+              ]}
+            />
+            {manage ? (
+              <DeviceHours
+                id={device.id}
+                screenId={screen.id}
+                screenName={screen.name}
+                hours={screen.hours}
+              />
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm text-body">
             {retiredAt ? "No screen. This Pi is retired." : "No screen. This Pi is in stock."}

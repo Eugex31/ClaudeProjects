@@ -9,6 +9,8 @@ import { withOrgTransaction } from "@/lib/db/tenant";
 import { assertCanAddScreen } from "@/lib/plan-limits";
 import { PlanLimitError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
+import { realTimeZone } from "@/lib/devices/timing";
+import { BAD_HOURS, hoursColumn, NO_CLOCK } from "@/lib/hours/column";
 import { generatePairingCode } from "@/lib/pairing";
 import { screenSchema } from "@/lib/validation/screens";
 import { setScreenContentSourceSchema } from "@/lib/validation/canvas";
@@ -244,6 +246,52 @@ export async function setScreenBreaks(
     targetType: "Screen",
     targetId: screenId,
     metadata: { enabled },
+  });
+
+  revalidatePath("/screens");
+  return {};
+}
+
+/**
+ * Gives a screen working hours of its own, or with an empty `field` those of its
+ * location. Gated and checked as {@link setScreenBreaks} is.
+ */
+export async function setScreenHours(
+  pageOrganizationId: string,
+  screenId: string,
+  field: string,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+
+  const stale = stalePage(ctx, pageOrganizationId);
+  if (stale) return stale;
+
+  const gone = { error: "That screen no longer exists." };
+  if (typeof screenId !== "string") return gone;
+  const hours = hoursColumn(field);
+  if (hours === null) return { error: BAD_HOURS };
+  if (Array.isArray(hours)) {
+    const screen = await ctx.db.screen.findFirst({
+      where: { id: screenId },
+      select: { location: { select: { timeZone: true } } },
+    });
+    if (!screen) return gone;
+    if (!realTimeZone(screen.location.timeZone)) return { error: NO_CLOCK };
+  }
+
+  const { count } = await ctx.db.screen.updateMany({
+    where: { id: screenId },
+    data: { hours },
+  });
+  if (count === 0) return gone;
+
+  await writeAudit({
+    organizationId: ctx.organizationId,
+    actorType: "USER",
+    actorId: ctx.user.id,
+    action: "screen.setHours",
+    targetType: "Screen",
+    targetId: screenId,
   });
 
   revalidatePath("/screens");

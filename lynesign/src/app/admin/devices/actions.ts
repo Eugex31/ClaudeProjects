@@ -9,6 +9,7 @@ import {
   createLicenseCode,
   retireDevice,
   saveDeviceDetails,
+  saveDeviceHours,
   sendCommand,
   unassignDevice,
 } from "@/lib/platform/devices";
@@ -46,6 +47,10 @@ export async function sendCommandAction(id: string, command: DeviceCommand) {
 
 export async function retireDeviceAction(id: string) {
   return refreshed(retireDevice(id));
+}
+
+export async function saveDeviceHoursAction(id: string, screenId: string, field: string) {
+  return refreshed(saveDeviceHours(id, screenId, field));
 }
 
 export async function saveDeviceDetailsAction(id: string, details: { tag: string; notes: string }) {

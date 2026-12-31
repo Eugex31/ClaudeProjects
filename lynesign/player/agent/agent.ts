@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { BreakPlan } from "../../src/lib/breaks/types";
+import { isOpen, parseHours, type ScreenHours } from "../../src/lib/hours/week";
 import { viewOf } from "../../src/lib/weather/view";
 import type {
   AiredEvent,
@@ -17,6 +18,7 @@ import type {
   PlayableContent,
   PlayerBreaks,
   PlayerState,
+  Power,
   Showing,
 } from "../shared/protocol";
 import { contentOf, mapFiles, type Content } from "./content";
@@ -94,6 +96,11 @@ type Session = {
    */
   breaks: BreakPlan | null;
   lastBreaks: BreakPlan | null;
+  /**
+   * The working hours of the latest sync. Not kept on the card: they are no use
+   * until the server has told the time again.
+   */
+  hours: ScreenHours | null;
   /** Sponsor logos on the card. */
   logos: Set<string>;
   fetchingLogos: boolean;
@@ -168,6 +175,7 @@ export function createAgent(deps: {
       storedFiles: [],
       breaks: null,
       lastBreaks: null,
+      hours: null,
       logos: new Set(),
       fetchingLogos: false,
       syncing: null,
@@ -247,6 +255,7 @@ export function createAgent(deps: {
     if (session !== s || result.kind !== "ok") return;
 
     s.pollSeconds = result.data.pollIntervalSeconds;
+    s.hours = parseHours(result.data.hours);
     const content = contentOf(result.data);
     if (content.key !== s.newest.key) s.refused = new Map();
     s.newest = content;
@@ -278,12 +287,24 @@ export function createAgent(deps: {
     s.fetchingLogos = false;
   }
 
+  /** The server's time now, or null when it has not told it in this run. */
+  function serverNow(): Date | null {
+    return serverClock && new Date(serverClock.time + (deps.uptime() - serverClock.at));
+  }
+
+  /** Never `sleep` without the server's time: the Pi's own clock can be anything. */
+  function powerOf(s: Session | null): Power {
+    const now = serverNow();
+    if (!s?.hours || !now) return "on";
+    return isOpen(s.hours.week, s.hours.timeZone, now) ? "wake" : "sleep";
+  }
+
   /** The breaks as they are to be shown now, beside what is on screen. */
   function breaksNow(s: Session, content: PlayableContent): PlayerBreaks | null {
     const plan = s.breaks;
     // Without the server's time there is no telling how old the weather is.
-    if (!plan || serverClock === null || content.kind !== "playlist") return null;
-    const now = new Date(serverClock.time + (deps.uptime() - serverClock.at));
+    const now = serverNow();
+    if (!plan || !now || content.kind !== "playlist") return null;
     const weather = viewOf(plan.card, now);
     if (!weather) return null;
     return {
@@ -402,6 +423,7 @@ export function createAgent(deps: {
     // always sent.
     // What the page has on screen, not what it was last given.
     const onScreen =
+      powerOf(s) !== "sleep" &&
       page.showing === "content" &&
       deps.uptime() - page.polledAt <= SHOWING_SILENCE_MS &&
       visible(s).kind !== "idle";
@@ -495,13 +517,20 @@ export function createAgent(deps: {
     state(): AgentState {
       if (session === null) return { status: "unpaired", serverUrl };
       const content = visible(session);
+      const asleep = powerOf(session) === "sleep";
       return {
         status: "ready",
         online: session.online,
         contentKey: session.active.key,
         content,
-        breaks: breaksNow(session, content),
+        breaks: asleep ? null : breaksNow(session, content),
+        ...(asleep && { asleep: true as const }),
       };
+    },
+
+    /** Whether the screen is to sleep, wake or be left as it is. */
+    power(): Power {
+      return powerOf(session);
     },
 
     /** The page has asked what to show, and said what is on screen now. */
@@ -602,6 +631,7 @@ export function createAgent(deps: {
           storedFiles: old.storedFiles,
           breaks: old.breaks,
           lastBreaks: old.lastBreaks,
+          hours: old.hours,
           logos: old.logos,
         };
       } finally {

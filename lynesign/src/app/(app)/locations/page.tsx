@@ -6,6 +6,7 @@ import { lookupPlace } from "@/lib/places";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState } from "@/components/app/empty-state";
 import { LocationForm } from "@/components/app/location-form";
+import { parseWeek } from "@/lib/hours/week";
 
 import { LocationsTable, type LocationRow } from "./locations-table";
 
@@ -68,6 +69,7 @@ export default async function LocationsPage() {
       countryCode: location.countryCode,
       timeZone: location.timeZone,
       locale: location.locale,
+      hours: parseWeek(location.hours),
     },
   }));
 

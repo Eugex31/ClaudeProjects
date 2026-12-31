@@ -7,6 +7,7 @@ import {
   assignDeviceAction,
   retireDeviceAction,
   saveDeviceDetailsAction,
+  saveDeviceHoursAction,
   sendCommandAction,
   unassignDeviceAction,
 } from "@/app/admin/devices/actions";
@@ -14,7 +15,9 @@ import { Refusal } from "@/app/admin/devices/refusal";
 import { NO_CHOICE, TargetFields, targetOf } from "@/app/admin/devices/target-fields";
 import { offerReleaseAction } from "@/app/admin/releases/actions";
 import type { DeviceCommand, ScreenTarget, TargetCustomer } from "@/lib/devices/types";
+import type { Week } from "@/lib/hours/week";
 import { COMMAND_LABELS, DEVICE_COMMANDS } from "@/lib/validation/devices";
+import { ScreenHoursButton } from "@/components/app/screens/screen-hours";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -380,6 +383,28 @@ export function DeviceActions({
 }
 
 /** The team's own label and note for a Pi. */
+/** The hours of the screen this Pi plays, changed for the customer. */
+export function DeviceHours({
+  id,
+  screenId,
+  screenName,
+  hours,
+}: {
+  id: string;
+  screenId: string;
+  screenName: string;
+  hours: Week | null;
+}) {
+  return (
+    <ScreenHoursButton
+      screenName={screenName}
+      hours={hours}
+      text="Change hours"
+      onSave={(field) => saveDeviceHoursAction(id, screenId, field)}
+    />
+  );
+}
+
 export function DetailsForm({ id, tag, notes }: { id: string; tag: string; notes: string }) {
   const [label, setLabel] = React.useState(tag);
   const [note, setNote] = React.useState(notes);

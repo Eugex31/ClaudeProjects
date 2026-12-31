@@ -232,9 +232,11 @@ command -v raspi-config >/dev/null && command -v labwc >/dev/null ||
 export DEBIAN_FRONTEND=noninteractive
 # Nothing is fetched when all is here, so an update also works without internet.
 if ! node_is_new_enough || ! has_browser || ! command -v curl >/dev/null ||
-  ! command -v unattended-upgrade >/dev/null || ! command -v rpi-connect >/dev/null; then
+  ! command -v unattended-upgrade >/dev/null || ! command -v rpi-connect >/dev/null ||
+  ! command -v wlopm >/dev/null || ! command -v cec-ctl >/dev/null; then
   apt-get update
-  apt-get install -y nodejs curl unattended-upgrades rpi-connect
+  # wlopm turns the picture off and on, and v4l-utils the TV.
+  apt-get install -y nodejs curl unattended-upgrades rpi-connect wlopm v4l-utils
   has_browser || apt-get install -y chromium || apt-get install -y chromium-browser
 fi
 has_browser || fail "Chromium could not be installed."

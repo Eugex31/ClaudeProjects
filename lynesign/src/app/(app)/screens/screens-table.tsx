@@ -4,11 +4,13 @@ import * as React from "react";
 import type { ScreenStatus } from "@prisma/client";
 import { toast } from "sonner";
 
-import { setScreenBreaks } from "@/app/(app)/screens/actions";
+import { setScreenBreaks, setScreenHours } from "@/app/(app)/screens/actions";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { usePageOrganizationId } from "@/components/app/page-organization";
 import { StatusDot } from "@/components/app/status-dot";
 import { Button } from "@/components/ui/button";
+import { hoursLabel, type Week } from "@/lib/hours/week";
+import { ScreenHoursButton } from "@/components/app/screens/screen-hours";
 import { ScreenContentSourceDialog } from "@/components/app/screens/screen-content-source-dialog";
 import { ScreenPreviewDialog } from "@/components/app/screens/screen-preview-dialog";
 
@@ -26,6 +28,8 @@ export interface ScreenTableRow {
   nowPlaying: string | null;
   lowSpace: boolean;
   breaksEnabled: boolean;
+  /** Its own working hours, or null for those of its location. */
+  hours: Week | null;
 }
 
 interface NamedRow {
@@ -142,6 +146,17 @@ function BreaksAction({ row }: { row: ScreenTableRow }) {
   );
 }
 
+function HoursAction({ row }: { row: ScreenTableRow }) {
+  const organizationId = usePageOrganizationId();
+  return (
+    <ScreenHoursButton
+      screenName={row.name}
+      hours={row.hours}
+      onSave={(field) => setScreenHours(organizationId, row.id, field)}
+    />
+  );
+}
+
 /**
  * Client wrapper for the screens list. The status and content-source columns'
  * `render` are functions, and a Server Component cannot hand a function across
@@ -187,6 +202,11 @@ export function ScreensTable({
       header: "Breaks",
       render: (row) =>
         canUpdate ? <BreaksAction row={row} /> : row.breaksEnabled ? "On" : "Off",
+    },
+    {
+      key: "hours",
+      header: "Hours",
+      render: (row) => (canUpdate ? <HoursAction row={row} /> : hoursLabel(row.hours)),
     },
     { key: "lastSeen", header: "Last seen" },
     {

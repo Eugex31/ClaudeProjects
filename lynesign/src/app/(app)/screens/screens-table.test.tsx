@@ -1,7 +1,7 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 
-import { setScreenBreaks } from "@/app/(app)/screens/actions";
+import { setScreenBreaks, setScreenHours } from "@/app/(app)/screens/actions";
 import { ScreensTable, type ScreenTableRow } from "@/app/(app)/screens/screens-table";
 import { PageOrganizationProvider } from "@/components/app/page-organization";
 
@@ -9,6 +9,7 @@ import { PageOrganizationProvider } from "@/components/app/page-organization";
 vi.mock("@/app/(app)/screens/actions", () => ({
   setScreenContentSource: vi.fn(async () => ({ ok: true })),
   setScreenBreaks: vi.fn(async () => ({})),
+  setScreenHours: vi.fn(async () => ({})),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -27,6 +28,7 @@ function row(overrides: Partial<ScreenTableRow>): ScreenTableRow {
     nowPlaying: null,
     lowSpace: false,
     breaksEnabled: true,
+    hours: null,
     ...overrides,
   };
 }
@@ -91,5 +93,32 @@ describe("ScreensTable breaks column", () => {
     });
 
     expect(vi.mocked(setScreenBreaks).mock.calls).toEqual([["o1", "s1", !breaksEnabled]]);
+  });
+});
+
+describe("ScreensTable hours column", () => {
+  const own = [null, [600, 1080], null, null, null, null, null] as ScreenTableRow["hours"];
+
+  it("says whose hours a screen keeps, with no button to someone who cannot update", () => {
+    const followed = renderRow({});
+    expect(followed.getByText("As location")).toBeTruthy();
+    expect(followed.queryByRole("button", { name: /hours/i })).toBeNull();
+    followed.unmount();
+
+    expect(renderRow({ hours: own }).getByText("Custom")).toBeTruthy();
+  });
+
+  it("saves what is chosen for the screen", async () => {
+    const view = render(
+      <PageOrganizationProvider organizationId="o1">
+        <ScreensTable rows={[row({ hours: own })]} playlists={[]} canvases={[]} canUpdate />
+      </PageOrganizationProvider>,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Change hours of Wall" }));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Save hours" }));
+    });
+
+    expect(setScreenHours).toHaveBeenCalledWith("o1", "s1", JSON.stringify(own));
   });
 });

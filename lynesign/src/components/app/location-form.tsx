@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { createLocation, updateLocation } from "@/app/(app)/locations/actions";
+import { HoursFields } from "@/components/app/hours-fields";
 import { LocationAddressFields } from "@/components/app/location-address-fields";
 import { usePageOrganizationId } from "@/components/app/page-organization";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { Week } from "@/lib/hours/week";
 
 const SELECT_CLASS =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -40,6 +42,7 @@ export interface LocationFormValues {
   countryCode: string | null;
   timeZone: string;
   locale: string;
+  hours: Week | null;
 }
 
 export interface LocationFormProps {
@@ -154,6 +157,8 @@ export function LocationForm({
           </div>
 
           <LocationAddressFields location={location} />
+
+          <HoursFields name="hours" defaultValue={location?.hours ?? null} />
 
           <div className="space-y-1.5">
             <Label htmlFor="location-locale">Locale</Label>

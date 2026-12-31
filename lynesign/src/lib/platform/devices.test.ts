@@ -22,6 +22,7 @@ import {
   listTargets,
   retireDevice,
   saveDeviceDetails,
+  saveDeviceHours,
   screenFor,
   sendCommand,
   unassignDevice,
@@ -89,6 +90,7 @@ const guarded: [string, () => Promise<unknown>][] = [
   ["sendCommand", () => sendCommand("d1", "reboot")],
   ["retireDevice", () => retireDevice("d1")],
   ["saveDeviceDetails", () => saveDeviceDetails("d1", { tag: "A", notes: "" })],
+  ["saveDeviceHours", () => saveDeviceHours("d1", "s1", "")],
 ];
 
 const reads: [string, () => Promise<unknown>][] = [
@@ -1122,5 +1124,58 @@ describe("deviceDetail", () => {
   it("answers nothing for a Pi that does not exist", async () => {
     expect(await deviceDetail("missing")).toBeNull();
     expect(await deviceDetail({ not: "" } as never)).toBeNull();
+  });
+});
+
+describe("saveDeviceHours", () => {
+  const week = [null, [600, 1080], null, null, null, null, null];
+
+  it("sets and removes the hours of the screen the Pi plays", async () => {
+    const at = await pairedScreen();
+    const { id } = await pi({ screenId: at.id });
+
+    expect(await saveDeviceHours(id, at.id, JSON.stringify(week))).toEqual({});
+    expect((await reloadScreen(at.id)).hours).toEqual(week);
+    expect((await deviceDetail(id))!.screen).toMatchObject({ id: at.id, hours: week });
+    expect(await saveDeviceHours(id, at.id, "")).toEqual({});
+    expect((await reloadScreen(at.id)).hours).toBeNull();
+    expect((await deviceDetail(id))!.history[0]!.action).toBe("device.hours");
+  });
+
+  it("changes no screen the Pi has since been moved to", async () => {
+    const shown = await pairedScreen();
+    const now = await pairedScreen();
+    const { id } = await pi({ screenId: now.id });
+
+    expect((await saveDeviceHours(id, shown.id, JSON.stringify(week))).error).toBe(
+      "This Pi has another screen now. Reload the page.",
+    );
+    expect((await reloadScreen(now.id)).hours).toBeNull();
+    expect((await reloadScreen(shown.id)).hours).toBeNull();
+  });
+
+  it("refuses a Pi with no screen, a retired one and hours it cannot read", async () => {
+    const at = await pairedScreen();
+    const playing = await pi({ screenId: at.id });
+    const inStock = await pi();
+    const retired = await pi({ retiredAt: new Date() });
+
+    expect((await saveDeviceHours(inStock.id, at.id, "")).error).toBe(
+      "This Pi has another screen now. Reload the page.",
+    );
+    expect((await saveDeviceHours(retired.id, at.id, "")).error).toBe(NO_DEVICE);
+    expect((await saveDeviceHours(playing.id, at.id, "[1]")).error).toBe(
+      "Check the working hours.",
+    );
+    expect((await reloadScreen(at.id)).hours).toBeNull();
+  });
+
+  it("refuses hours for a location with no time zone", async () => {
+    const at = await pairedScreen(await customer("UTC"));
+    const { id } = await pi({ screenId: at.id });
+
+    expect((await saveDeviceHours(id, at.id, JSON.stringify(week))).error).toMatch(
+      /time zone first/,
+    );
   });
 });

@@ -90,6 +90,7 @@ describe("the form that edits a location", () => {
       countryCode: "US",
       timeZone: "America/New_York",
       locale: "en-US",
+      hours: null,
     };
     const parents = [
       { id: "l1", name: "Lobby" },
@@ -107,6 +108,7 @@ describe("the form that edits a location", () => {
       city: "Winter Haven",
       region: "FL",
       locale: "en-US",
+      hours: "",
     });
     expect(createLocation).not.toHaveBeenCalled();
   });

@@ -387,3 +387,56 @@ describe("ScreensPage now playing", () => {
     ]);
   });
 });
+
+describe("setScreenHours", () => {
+  const week = [null, [600, 1080], null, null, null, null, null];
+
+  async function screen(timeZone = "America/Chicago") {
+    const org = await orgOnPlan("hrs", "GROWTH");
+    const loc = await prisma.location.create({
+      data: { organizationId: org.id, name: "HQ", timeZone },
+    });
+    const row = await prisma.screen.create({
+      data: { organizationId: org.id, locationId: loc.id, name: "Front" },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    const { setScreenHours } = await import("@/app/(app)/screens/actions");
+    const hours = async () =>
+      (await prisma.screen.findUniqueOrThrow({ where: { id: row.id } })).hours;
+    return { org, row, hours, set: setScreenHours };
+  }
+
+  it("gives a screen hours of its own, and takes them away again", async () => {
+    const { org, row, hours, set } = await screen();
+
+    expect(await set(org.id, row.id, JSON.stringify(week))).toEqual({});
+    expect(await hours()).toEqual(week);
+    expect(await set(org.id, row.id, "")).toEqual({});
+    expect(await hours()).toBeNull();
+  });
+
+  it("refuses hours that could never be followed, for want of a time zone", async () => {
+    const { org, row, hours, set } = await screen("UTC");
+
+    expect((await set(org.id, row.id, JSON.stringify(week))).error).toBe(
+      "Give the location a ZIP code or time zone first, so that the hours can be followed.",
+    );
+    expect(await hours()).toBeNull();
+    expect(await set(org.id, row.id, "")).toEqual({});
+  });
+
+  it("refuses hours it cannot read, another organization's screen and a viewer", async () => {
+    const other = await screen();
+    const { org, row, hours, set } = await screen();
+
+    expect((await set(org.id, row.id, "[]")).error).toBe("Check the working hours.");
+    expect((await set(org.id, row.id, undefined as never)).error).toBeTruthy();
+    expect((await set(org.id, other.row.id, "")).error).toBe("That screen no longer exists.");
+    ctx.actor.role = "VIEWER";
+    await expect(set(org.id, row.id, "")).rejects.toThrow();
+    ctx.actor.role = "MANAGER";
+    expect(await hours()).toBeNull();
+    expect(await other.hours()).toBeNull();
+  });
+});
