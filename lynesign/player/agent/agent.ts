@@ -430,6 +430,7 @@ export function createAgent(deps: {
     const body: HeartbeatBody = {
       lowSpace: s.lowSpace,
       nowPlaying: onScreen ? s.active.origin : { source: "none" },
+      asleep: powerOf(s) === "sleep",
     };
     const result = await checkIn(s, () => s.client.heartbeat(s.token, body));
     if (session === s && result.kind === "ok") void flush(s);

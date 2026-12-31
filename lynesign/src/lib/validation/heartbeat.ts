@@ -19,6 +19,7 @@ export const nowPlayingSchema = z.object({
 export const heartbeatSchema = z.object({
   nowPlaying: nowPlayingSchema.optional(),
   lowSpace: z.boolean().optional(),
+  asleep: z.boolean().optional(),
 });
 
 export type NowPlaying = z.infer<typeof nowPlayingSchema>;

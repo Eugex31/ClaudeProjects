@@ -22,15 +22,15 @@ async function readReport(req: NextRequest): Promise<Heartbeat> {
 /**
  * `POST /api/player/heartbeat` -- a paired player reports it is alive. Bearer
  * device token in, `{ ok: true }` out; the screen's `lastSeenAt` is bumped and
- * its status held at `ONLINE`. A body may add `nowPlaying` and `lowSpace`; a
- * field that is left out keeps its stored value. Unknown or missing token is a
- * 401 problem.
+ * its status held at `ONLINE`. A body may add `nowPlaying` and `lowSpace`; either
+ * one left out keeps its stored value. `asleep` left out means awake, as a player
+ * that cannot sleep never says so. Unknown or missing token is a 401 problem.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
     try {
       const screen = await authenticateDevice(req);
-      const { nowPlaying, lowSpace } = await readReport(req);
+      const { nowPlaying, lowSpace, asleep = false } = await readReport(req);
       const now = new Date();
       await prisma.screen.update({
         where: { id: screen.id },
@@ -40,6 +40,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           nowPlaying,
           nowPlayingAt: nowPlaying ? now : undefined,
           lowSpace,
+          asleep,
         },
       });
       return NextResponse.json({ ok: true });

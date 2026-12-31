@@ -70,7 +70,8 @@ power_start() {
 }
 
 # Puts the screen to sleep or wakes it, as the player says. A TV is asked until it
-# does as told, then left alone, so that one switched by hand stays as it is.
+# sleeps, or for about a minute to wake, then left alone, so that one switched by
+# hand stays as it is.
 follow_power() {
   case "$(curl -fs --max-time 5 "$URL/power")" in
     '{"power":"sleep"}') want=sleep ;;
@@ -102,8 +103,13 @@ follow_power() {
   tries=$((tries - 1))
   [ "$want" != wake ] || wlopm --on '*'
   if "tv_$want"; then
-    tries=0
-    [ "$want" != wake ] || rm -f "$ASLEEP"
+    if [ "$want" = wake ]; then
+      # A TV says it is on before it has finished starting, and drops the request
+      # for this input until then. So it is asked for the whole of the minute.
+      rm -f "$ASLEEP"
+    else
+      tries=0
+    fi
   elif [ "$want" = sleep ] && [ "$tries" -eq 0 ] && tv_answers on; then
     # One that answers and will not sleep may not wake when told either.
     wlopm --on '*'

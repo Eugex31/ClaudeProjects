@@ -39,7 +39,7 @@ async function start(...sent: [hours?: unknown]) {
     serverTime: BEFORE_CLOSING.getTime() as number | null,
     down: false,
     uptime: 0,
-    heartbeats: [] as { nowPlaying: { source: string } }[],
+    heartbeats: [] as { nowPlaying: { source: string }; asleep: boolean }[],
   };
   const answer = (body: unknown) =>
     Response.json(body, {
@@ -182,5 +182,6 @@ describe("working hours on the player", () => {
     await agent.heartbeatOnce();
 
     expect(server.heartbeats.map((beat) => beat.nowPlaying.source)).toEqual(["playlist", "none"]);
+    expect(server.heartbeats.map((beat) => beat.asleep)).toEqual([false, true]);
   });
 });

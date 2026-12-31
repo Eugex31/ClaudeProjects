@@ -4,8 +4,12 @@
 
 import type { ScreenStatus } from "@prisma/client";
 
+/** A screen's status, and the one more that is only shown: online and asleep. */
+export type ShownStatus = ScreenStatus | "ASLEEP";
+
 interface DerivableScreen {
   status: ScreenStatus;
+  asleep?: boolean;
   lastSeenAt: Date | null;
   pollIntervalSeconds: number;
 }
@@ -25,7 +29,8 @@ export function isScreenOnline(screen: DerivableScreen, nowMs: number): boolean 
  * The status to show. The stored one is only turned to OFFLINE by the worker,
  * which may not be running.
  */
-export function shownStatus(screen: DerivableScreen, nowMs: number): ScreenStatus {
+export function shownStatus(screen: DerivableScreen, nowMs: number): ShownStatus {
   if (screen.status !== "ONLINE") return screen.status;
-  return isScreenOnline(screen, nowMs) ? "ONLINE" : "OFFLINE";
+  if (!isScreenOnline(screen, nowMs)) return "OFFLINE";
+  return screen.asleep ? "ASLEEP" : "ONLINE";
 }

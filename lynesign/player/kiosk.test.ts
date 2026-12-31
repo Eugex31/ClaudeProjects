@@ -89,8 +89,14 @@ const OFF = ["picture off", "tv --standby"];
 const ON = ["picture on", "tv --image-view-on", "tv --active-source"];
 
 describe("kiosk.sh", () => {
-  it("puts the TV in standby once and wakes it once, keeping the picture off", async () => {
-    expect(await told(["sleep", "sleep", "wake", "wake"])).toEqual([...OFF, "picture off", ...ON]);
+  it("puts the TV in standby once, keeping the picture off, and wakes it", async () => {
+    expect(await told(["sleep", "sleep", "wake"])).toEqual([...OFF, "picture off", ...ON]);
+  });
+
+  // A TV says it is on before it has finished starting, and drops what it is asked.
+  it("keeps asking a woken TV for this input for about a minute, then leaves it", async () => {
+    const lines = await told(Array(20).fill("wake"));
+    expect(count(lines, "tv --active-source")).toBe(12);
   });
 
   it("wakes the TV at a start during working hours", async () => {
@@ -102,7 +108,7 @@ describe("kiosk.sh", () => {
   });
 
   it("turns a sleeping screen on when its hours go, or the time is not known", async () => {
-    expect(await told(["sleep", "on", "on"])).toEqual([...OFF, ...ON]);
+    expect(await told(["sleep", "on"])).toEqual([...OFF, ...ON]);
   });
 
   it("changes nothing while the player does not answer", async () => {

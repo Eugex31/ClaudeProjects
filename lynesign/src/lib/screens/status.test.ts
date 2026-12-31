@@ -19,4 +19,11 @@ describe("shownStatus", () => {
   ] as const)("shows a %s screen last seen %s seconds ago as %s", (status, ago, shown) => {
     expect(shownStatus(screen(status, ago), NOW)).toBe(shown);
   });
+
+  it("shows a screen that reports it is asleep as such, while it still reports", () => {
+    const asleep = (secondsAgo: number) => ({ ...screen("ONLINE", secondsAgo), asleep: true });
+
+    expect(shownStatus(asleep(1), NOW)).toBe("ASLEEP");
+    expect(shownStatus(asleep(181), NOW)).toBe("OFFLINE");
+  });
 });

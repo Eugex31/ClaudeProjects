@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type { ScreenStatus } from "@prisma/client";
+import type { ShownStatus } from "@/lib/screens/status";
 import { toast } from "sonner";
 
 import { setScreenBreaks, setScreenHours } from "@/app/(app)/screens/actions";
@@ -18,7 +18,7 @@ export interface ScreenTableRow {
   id: string;
   name: string;
   locationName: string;
-  status: ScreenStatus;
+  status: ShownStatus;
   lastSeen: string;
   playlistId: string | null;
   canvasId: string | null;
@@ -57,7 +57,8 @@ function contentSourceLabel(row: ScreenTableRow): string {
 /** A report from a screen that is not online may be stale, so it says so. */
 function nowPlayingText(row: ScreenTableRow): string {
   if (row.nowPlaying == null) return "Not reported";
-  return row.status === "ONLINE" ? row.nowPlaying : `Last reported: ${row.nowPlaying}`;
+  const current = row.status === "ONLINE" || row.status === "ASLEEP";
+  return current ? row.nowPlaying : `Last reported: ${row.nowPlaying}`;
 }
 
 /**

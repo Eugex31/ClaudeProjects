@@ -28,6 +28,10 @@ and a Pi that is off then is not a fault.
 - It keeps the hours without internet. When it cannot be sure of the time it
   stays awake.
 - Nothing is recorded as played while asleep.
+- Found in the first test on a Pi: a TV waking says it is on before it will
+  change input, so it is asked for this input for about a minute.
+- Added after the first test on a Pi: the Screens and Devices pages show Asleep
+  in place of Online, as the Pi reports it. It still counts as online.
 - Added while building: a TV that does not answer over HDMI-CEC, or answers and
   will not go to standby, keeps the picture on, showing black. Left without a
   signal it could switch itself off and nothing could wake it.

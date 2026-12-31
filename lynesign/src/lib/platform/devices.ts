@@ -290,6 +290,10 @@ function stateOf(
   return lastSeenAt && now - lastSeenAt.getTime() <= ONLINE_WITHIN_MS ? "online" : "offline";
 }
 
+/** A Pi that reports, on a screen that last said it sleeps. */
+const asleepNow = (state: DeviceState, screen: { asleep: boolean } | null) =>
+  state === "online" && !!screen?.asleep;
+
 /** What the Pi last reported. Only the check-in route writes it, and it validates it. */
 const reportOf = ({ report }: Pick<Device, "report">) => report as DeviceReport | null;
 
@@ -326,6 +330,7 @@ export async function listDevices(filter?: {
       screen: {
         select: {
           name: true,
+          asleep: true,
           location: { select: { name: true } },
           organization: { select: { id: true, name: true } },
         },
@@ -335,18 +340,22 @@ export async function listDevices(filter?: {
 
   const now = Date.now();
   return devices
-    .map(({ id, serial, tag, report, lastSeenAt, retiredAt, screen }) => ({
-      id,
-      serial,
-      tag,
-      organizationId: screen?.organization.id ?? null,
-      customer: screen?.organization.name ?? null,
-      location: screen?.location.name ?? null,
-      screen: screen?.name ?? null,
-      playerVersion: reportOf({ report })?.playerVersion ?? null,
-      lastSeenAt,
-      state: stateOf({ retiredAt, lastSeenAt }, now),
-    }))
+    .map(({ id, serial, tag, report, lastSeenAt, retiredAt, screen }) => {
+      const state = stateOf({ retiredAt, lastSeenAt }, now);
+      return {
+        id,
+        serial,
+        tag,
+        organizationId: screen?.organization.id ?? null,
+        customer: screen?.organization.name ?? null,
+        location: screen?.location.name ?? null,
+        screen: screen?.name ?? null,
+        playerVersion: reportOf({ report })?.playerVersion ?? null,
+        lastSeenAt,
+        state,
+        asleep: asleepNow(state, screen),
+      };
+    })
     .filter((row) => !status || row.state === status);
 }
 
@@ -396,6 +405,7 @@ export async function deviceDetail(id: string): Promise<DeviceDetail | null> {
           id: true,
           name: true,
           hours: true,
+          asleep: true,
           location: { select: { name: true, timeZone: true } },
           organization: { select: { name: true } },
         },
@@ -428,12 +438,14 @@ export async function deviceDetail(id: string): Promise<DeviceDetail | null> {
 
   const { serial, tag, notes, lastSeenAt, enrolledAt, retiredAt, screen, tv } = device;
   const update = await updateOf(device);
+  const state = stateOf(device, Date.now());
   return {
     id,
     serial,
     tag,
     notes,
-    state: stateOf(device, Date.now()),
+    state,
+    asleep: asleepNow(state, screen),
     lastSeenAt,
     enrolledAt,
     retiredAt,

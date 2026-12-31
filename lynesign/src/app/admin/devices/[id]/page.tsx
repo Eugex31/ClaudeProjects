@@ -174,7 +174,7 @@ export default async function AdminDevicePage({ params }: { params: Promise<{ id
                 <Badge variant="secondary">Release {pendingRelease} pending</Badge>
               ) : null}
               {updateFailed ? <Badge variant="destructive">Update failed</Badge> : null}
-              <DeviceStatus state={device.state} />
+              <DeviceStatus state={device.state} asleep={device.asleep} />
             </div>
           }
         />

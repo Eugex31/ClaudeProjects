@@ -35,6 +35,7 @@ const row = (more: Partial<DeviceRow>): DeviceRow => ({
   playerVersion: null,
   lastSeenAt: null,
   state: "offline",
+  asleep: false,
   ...more,
 });
 const fleet: DeviceRow[] = [
@@ -143,6 +144,16 @@ describe("the admin devices page", () => {
     expect(within(rowOf("10000000cccc")).getByText("Never")).toBeDefined();
     expect(within(rowOf("10000000cccc")).getByText("Offline")).toBeDefined();
     expect(within(rowOf("10000000dddd")).getByText("Retired")).toBeDefined();
+  });
+
+  it("shows a Pi whose screen is asleep as Asleep", async () => {
+    const asleep = [row({ state: "online", asleep: true })];
+    list.mockResolvedValueOnce(asleep).mockResolvedValueOnce(asleep);
+    await page();
+
+    const only = rowOf("10000000aaaa");
+    expect(within(only).getByText("Asleep")).toBeDefined();
+    expect(within(only).queryByText("Online")).toBeNull();
   });
 
   it("filters the list by the address, keeping the totals of the whole fleet", async () => {

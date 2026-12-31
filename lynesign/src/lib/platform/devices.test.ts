@@ -508,6 +508,7 @@ describe("listDevices", () => {
       playerVersion: "1.2.0",
       lastSeenAt: seen,
       state: "online",
+      asleep: false,
     });
     expect(rows[2]).toMatchObject({
       tag: null,
@@ -519,6 +520,24 @@ describe("listDevices", () => {
       lastSeenAt: null,
     });
     expect(JSON.stringify(rows)).not.toContain("hash-");
+  });
+
+  it("says a Pi is asleep while it reports and its screen says so", async () => {
+    const at = await customer();
+    const asleep = async (name: string, serial: string, lastSeenAt: Date) => {
+      const on = await screen(at, name);
+      await prisma.screen.update({ where: { id: on.id }, data: { asleep: true } });
+      return pi({ serial, screenId: on.id, lastSeenAt });
+    };
+    const reporting = await asleep("Front", "a", new Date());
+    await asleep("Back", "b", new Date(Date.now() - 4 * 60_000));
+
+    const rows = await listDevices({ status: "online" });
+
+    // Asleep is still online: the totals and the filter count it so.
+    expect(rows.map((row) => [row.serial, row.state, row.asleep])).toEqual([["a", "online", true]]);
+    expect((await listDevices({ status: "offline" })).map((row) => row.asleep)).toEqual([false]);
+    expect((await deviceDetail(reporting.id))!.asleep).toBe(true);
   });
 
   it("filters by customer, status and version", async () => {

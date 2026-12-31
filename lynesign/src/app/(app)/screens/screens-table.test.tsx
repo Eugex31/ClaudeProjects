@@ -52,6 +52,12 @@ describe("ScreensTable now playing column", () => {
     expect(getByText("Last reported: Playlist: Loop")).toBeTruthy();
   });
 
+  it("shows an asleep screen as playing nothing now, not as last reported", () => {
+    const { getByText } = renderRow({ status: "ASLEEP", nowPlaying: "Nothing" });
+    expect(getByText("Asleep")).toBeTruthy();
+    expect(getByText("Nothing")).toBeTruthy();
+  });
+
   it("says Not reported when there is no report", () => {
     const { getByText } = renderRow({ status: "OFFLINE" });
     expect(getByText("Not reported")).toBeTruthy();

@@ -25,6 +25,7 @@ const pi: DeviceDetail = {
   tag: "LS-001",
   notes: "Spare bracket in the box",
   state: "online",
+  asleep: false,
   lastSeenAt: new Date(Date.now() - 60_000),
   enrolledAt: new Date("2026-12-01T12:00:00Z"),
   retiredAt: null,
@@ -113,6 +114,14 @@ describe("the page of one device", () => {
     detail.mockResolvedValueOnce(null);
 
     await expect(page()).rejects.toThrow("NOT_FOUND");
+  });
+
+  it("says Asleep in place of Online while its screen is", async () => {
+    detail.mockResolvedValueOnce({ ...pi, asleep: true });
+    await page();
+
+    expect(screen.getByText("Asleep")).toBeDefined();
+    expect(screen.queryByText("Online")).toBeNull();
   });
 
   it("shows the latest report", async () => {

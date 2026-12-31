@@ -176,7 +176,7 @@ export function DeviceTable({ rows }: { rows: DeviceListRow[] }) {
           key: "state",
           header: "Status",
           sortable: true,
-          render: (row) => <DeviceStatus state={row.state} />,
+          render: (row) => <DeviceStatus state={row.state} asleep={row.asleep} />,
         },
       ]}
     />

@@ -744,8 +744,8 @@ describe("content", () => {
     await agent.heartbeatOnce();
 
     expect(server.heartbeats).toEqual([
-      { lowSpace: true, nowPlaying: expect.objectContaining({ source: "playlist" }) },
-      { lowSpace: false, nowPlaying: expect.objectContaining({ source: "playlist" }) },
+      { asleep: false, lowSpace: true, nowPlaying: expect.objectContaining({ source: "playlist" }) },
+      { asleep: false, lowSpace: false, nowPlaying: expect.objectContaining({ source: "playlist" }) },
     ]);
   });
 
@@ -759,7 +759,7 @@ describe("content", () => {
     await vi.waitFor(async () => expect(await mediaFiles()).toEqual([]));
 
     await agent.heartbeatOnce();
-    expect(server.heartbeats).toEqual([{ lowSpace: false, nowPlaying: { source: "none" } }]);
+    expect(server.heartbeats).toEqual([{ asleep: false, lowSpace: false, nowPlaying: { source: "none" } }]);
 
     const restarted = start().agent;
     await restarted.load();
@@ -779,7 +779,7 @@ describe("content", () => {
     await agent.heartbeatOnce();
 
     expect(ready(agent).content).toEqual({ kind: "idle" });
-    expect(server.heartbeats).toEqual([{ lowSpace: false, nowPlaying: { source: "none" } }]);
+    expect(server.heartbeats).toEqual([{ asleep: false, lowSpace: false, nowPlaying: { source: "none" } }]);
   });
 
   it("switches even when the card refuses the write, and saves on a later sync", async () => {
@@ -1064,6 +1064,7 @@ describe("reporting", () => {
     expect(server.heartbeats).toHaveLength(2);
     for (const body of server.heartbeats) {
       expect(heartbeatSchema.parse(body)).toEqual({
+        asleep: false,
         lowSpace: false,
         nowPlaying: {
           source: "playlist",

@@ -14,6 +14,7 @@ describe("StatusDot", () => {
       ["OFFLINE", "Offline"],
       ["UNPAIRED", "Unpaired"],
       ["DISABLED", "Disabled"],
+      ["ASLEEP", "Asleep"],
     ];
     for (const [status, label] of cases) {
       const { getByText } = render(<StatusDot status={status} />);

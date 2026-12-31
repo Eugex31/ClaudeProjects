@@ -23,6 +23,8 @@ export type DeviceRow = {
   playerVersion: string | null;
   lastSeenAt: Date | null;
   state: DeviceState;
+  /** Online, and its screen says it sleeps. */
+  asleep: boolean;
 };
 
 export type DeviceDetail = {
@@ -31,6 +33,8 @@ export type DeviceDetail = {
   tag: string | null;
   notes: string | null;
   state: DeviceState;
+  /** Online, and its screen says it sleeps. */
+  asleep: boolean;
   lastSeenAt: Date | null;
   enrolledAt: Date;
   retiredAt: Date | null;

@@ -327,6 +327,8 @@ model Screen {
   nowPlaying          Json?
   nowPlayingAt        DateTime?    @db.Timestamptz(3)
   lowSpace            Boolean      @default(false)
+  /// Whether the player last said it sleeps, outside the working hours.
+  asleep              Boolean      @default(false)
   /// Its own working hours, when not its location's. Null follows the location.
   hours               Json?
   /// Whether the screen shows breaks between its content.

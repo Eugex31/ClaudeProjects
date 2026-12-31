@@ -62,6 +62,17 @@ async function expectOnlyLiveness(res: Response, reload: Awaited<ReturnType<type
 }
 
 describe("POST /api/player/heartbeat", () => {
+  it("stores that the screen is asleep, until a beat that does not say so", async () => {
+    const { token, reload } = await seed();
+
+    await callHeartbeat(token, JSON.stringify({ asleep: true }));
+    expect((await reload()).asleep).toBe(true);
+
+    // A browser player, or a Pi on an older version, never says it sleeps.
+    await callHeartbeat(token, JSON.stringify({ lowSpace: false }));
+    expect((await reload()).asleep).toBe(false);
+  });
+
   it("stores nowPlaying and lowSpace", async () => {
     const { token, reload } = await seed();
 
