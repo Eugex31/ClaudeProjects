@@ -2,12 +2,15 @@ import Link from "next/link";
 import { formatDistance, formatDistanceToNow } from "date-fns";
 
 import { reportRange } from "@/lib/analytics/range";
-import { latestDayAnywhere } from "@/lib/platform/exports";
+import { OUTAGE_COLUMNS, PI_COLUMNS, PI_STATUSES } from "@/lib/platform/export-columns";
+import { exportChoices, latestDayAnywhere } from "@/lib/platform/exports";
 import { fleetDashboard } from "@/lib/platform/fleet-dashboard";
-import { ExportForm, ExportLink } from "@/components/app/export-controls";
+import { ExportChoice } from "@/components/app/export-controls";
+import { ExportDialog } from "@/components/app/export-dialog";
 import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
 import { StatTile } from "@/components/app/stat-tile";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -32,13 +35,32 @@ const PiLink = ({ id, name }: { id: string; name: string }) => (
 export default async function AdminDashboardPage() {
   const { online, offline, down, inStock, downNow, outages } = await fleetDashboard();
   const { fromDay, toDay } = reportRange(null, null, await latestDayAnywhere());
+  const { organizations, pis } = await exportChoices();
+  const organization = (
+    <ExportChoice
+      label="Organization"
+      name="organization"
+      all="All organizations"
+      options={organizations.map(({ id, name }) => ({ value: id, text: name }))}
+    />
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Dashboard"
         description="A Pi is down when it is silent for 10 minutes within its working hours."
-        actions={<ExportLink href="/api/admin/export/devices" label="Export Pis" />}
+        actions={
+          <ExportDialog label="Export Pis" action="/api/admin/export/devices" columns={PI_COLUMNS}>
+            {organization}
+            <ExportChoice
+              label="Status"
+              name="status"
+              all="All statuses"
+              options={PI_STATUSES.map((status) => ({ value: status, text: status }))}
+            />
+          </ExportDialog>
+        }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -116,12 +138,27 @@ export default async function AdminDashboardPage() {
             </TableBody>
           </Table>
         )}
-        <ExportForm
-          action="/api/admin/export/outages"
+        <ExportDialog
           label="Export outages"
-          from={fromDay}
-          to={toDay}
-        />
+          action="/api/admin/export/outages"
+          columns={OUTAGE_COLUMNS}
+        >
+          <label className="flex flex-col gap-1 text-sm text-body">
+            From
+            <Input type="date" name="from" defaultValue={fromDay} required />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-body">
+            To
+            <Input type="date" name="to" defaultValue={toDay} required />
+          </label>
+          {organization}
+          <ExportChoice
+            label="Pi"
+            name="pi"
+            all="All Pis"
+            options={pis.map(({ id, name }) => ({ value: id, text: name }))}
+          />
+        </ExportDialog>
       </section>
       <AutoRefresh />
     </div>

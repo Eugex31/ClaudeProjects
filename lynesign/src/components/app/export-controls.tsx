@@ -45,3 +45,33 @@ export function ExportForm({
     </form>
   );
 }
+
+/** A filter of a report: one of `options`, or `all` of them. */
+export function ExportChoice({
+  label,
+  name,
+  all,
+  options,
+}: {
+  label: string;
+  name: string;
+  all: string;
+  options: Array<{ value: string; text: string }>;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-sm text-body">
+      {label}
+      <select
+        name={name}
+        className="h-9 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <option value="">{all}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

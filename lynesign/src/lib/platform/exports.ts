@@ -10,6 +10,7 @@ import { requirePlatform } from "@/lib/auth/context";
 import { prisma } from "@/lib/db/root";
 import { realTimeZone } from "@/lib/devices/timing";
 import { listDevices } from "@/lib/platform/devices";
+import { OUTAGE_COLUMNS, PI_COLUMNS } from "@/lib/platform/export-columns";
 import { fleetDashboard } from "@/lib/platform/fleet-dashboard";
 import { zonedNow } from "@/lib/player/schedule";
 
@@ -38,11 +39,44 @@ export async function latestDayAnywhere(): Promise<string> {
   return latestDay(places.map((place) => place.timeZone));
 }
 
-/** Every Pi as it is now. */
-export async function deviceReport(now: Date = new Date()): Promise<Report> {
+/** The report with the columns asked for, in its own order; all of them if none is named. */
+export function chooseColumns(report: Report, wanted: string[]): Report {
+  const kept = report.headers.flatMap((header, i) => (wanted.includes(header) ? [i] : []));
+  if (!kept.length) return report;
+  return {
+    filename: report.filename,
+    headers: kept.map((i) => report.headers[i]),
+    rows: report.rows.map((row) => kept.map((i) => row[i])),
+  };
+}
+
+/** What the fleet reports can be narrowed to. */
+export async function exportChoices(): Promise<{
+  organizations: { id: string; name: string }[];
+  pis: { id: string; name: string }[];
+}> {
+  await requirePlatform("devices.view");
+  const [organizations, devices] = await Promise.all([
+    prisma.organization.findMany({
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true },
+    }),
+    prisma.device.findMany({ select: { id: true, serial: true, tag: true } }),
+  ]);
+  const pis = devices
+    .map((pi) => ({ id: pi.id, name: pi.tag || pi.serial }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  return { organizations, pis };
+}
+
+/** Every Pi as it is now, or those of one organization or in one status. */
+export async function deviceReport(
+  only: { organizationId?: string | null; status?: string | null } = {},
+  now: Date = new Date(),
+): Promise<Report> {
   await requirePlatform("devices.view");
   const [devices, { downNow }, zones] = await Promise.all([
-    listDevices(),
+    listDevices({ organizationId: only.organizationId || undefined }),
     fleetDashboard(now),
     prisma.device.findMany({
       select: { id: true, screen: { select: { location: { select: { timeZone: true } } } } },
@@ -70,20 +104,12 @@ export async function deviceReport(now: Date = new Date()): Promise<Report> {
         pi.playerVersion,
       ];
     })
+    .filter((row) => !only.status || row[1] === only.status)
     .sort((a, b) => String(a[0]).localeCompare(String(b[0]), "en", { numeric: true }));
 
   return {
     filename: `lynesign-pis-${now.toISOString().slice(0, 10)}.csv`,
-    headers: [
-      "Pi ID",
-      "Status",
-      "Organization",
-      "Location",
-      "Screen",
-      "Last heard from",
-      "Time zone",
-      "Player version",
-    ],
+    headers: PI_COLUMNS,
     rows,
   };
 }
@@ -92,6 +118,7 @@ export async function deviceReport(now: Date = new Date()): Promise<Report> {
 export async function outageReport(
   fromParam: string | null,
   toParam: string | null,
+  only: { organizationId?: string | null; deviceId?: string | null } = {},
 ): Promise<Report> {
   await requirePlatform("devices.view");
   const { from, to, fromDay, toDay } = reportRange(fromParam, toParam, await latestDayAnywhere());
@@ -100,20 +127,26 @@ export async function outageReport(
   const outages = await prisma.deviceOutage.findMany({
     where: {
       startedAt: { gte: new Date(from.getTime() - DAY_MS), lt: new Date(to.getTime() + DAY_MS) },
+      ...(only.deviceId ? { deviceId: only.deviceId } : {}),
     },
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
     include: { device: { select: { serial: true, tag: true } } },
   });
   const screens = await prisma.screen.findMany({
     where: { id: { in: outages.map((outage) => outage.screenId) } },
-    select: { id: true, location: { select: { timeZone: true } } },
+    select: { id: true, organizationId: true, location: { select: { timeZone: true } } },
   });
+  // By the screen's organization: the name kept with the outage can have changed.
+  const theirs = new Set(
+    screens.filter((s) => s.organizationId === only.organizationId).map((s) => s.id),
+  );
   const zoneById = new Map(screens.map((s) => [s.id, zoneOf(s.location.timeZone)]));
 
   const rows = outages.flatMap((outage) => {
     const zone = zoneById.get(outage.screenId) ?? "UTC";
     const day = zonedNow(outage.startedAt, zone).date;
     if (day < fromDay || day > toDay) return [];
+    if (only.organizationId && !theirs.has(outage.screenId)) return [];
     const { startedAt, endedAt } = outage;
     return [
       [
@@ -131,16 +164,7 @@ export async function outageReport(
 
   return {
     filename: `lynesign-outages-${fromDay}-to-${toDay}.csv`,
-    headers: [
-      "Pi ID",
-      "Organization",
-      "Location",
-      "Screen",
-      "Went down",
-      "Came back",
-      "Time zone",
-      "Minutes down",
-    ],
+    headers: OUTAGE_COLUMNS,
     rows,
   };
 }

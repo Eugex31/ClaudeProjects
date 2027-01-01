@@ -88,6 +88,71 @@ describe("the Pis export", () => {
   });
 });
 
+describe("a customized Pis export", () => {
+  async function fleet() {
+    const acme = await place();
+    const bolt = await place();
+    const pi = (serial: string, tag: string, screenId?: string, lastSeenAt?: Date) =>
+      prisma.device.create({ data: { serial, tag, screenId, lastSeenAt } });
+    await pi("s-1", "LS-001", acme.screen.id, new Date());
+    await pi("s-2", "LS-002", bolt.screen.id, new Date());
+    await pi("s-3", "LS-003");
+    return { acme, bolt };
+  }
+
+  it("holds only the organization, status and columns asked for", async () => {
+    const { acme } = await fleet();
+
+    const text = await (
+      await get(
+        "devices",
+        `?organization=${acme.org.id}&status=Online&column=Status&column=Pi+ID&column=Nonsense`,
+      )
+    ).text();
+
+    // The columns keep the report's order, not the order asked in.
+    expect(text).toBe("Pi ID,Status\r\nLS-001,Online\r\n");
+  });
+
+  it("filters by status alone, and keeps every column when none is named", async () => {
+    await fleet();
+
+    expect(await rows(await get("devices", "?status=In+stock&organization="))).toEqual([
+      "LS-003,In stock,,,,,UTC,",
+    ]);
+  });
+});
+
+describe("a customized outages export", () => {
+  it("holds only the organization, Pi and columns asked for", async () => {
+    const acme = await place();
+    const bolt = await place();
+    const pis = [];
+    for (const [i, { screen }] of [acme, bolt, acme].entries()) {
+      const device = await prisma.device.create({ data: { serial: `o-${i}`, tag: `LS-00${i}` } });
+      await prisma.deviceOutage.create({
+        data: {
+          deviceId: device.id,
+          screenId: screen.id,
+          customer: "Then",
+          location: "Lobby",
+          screen: "Front",
+          startedAt: new Date(`2026-09-02T1${i}:00:00Z`),
+        },
+      });
+      pis.push(device.id);
+    }
+    const query = "?from=2026-09-02&to=2026-09-02&column=Pi+ID";
+
+    expect(await rows(await get("outages", `${query}&organization=${acme.org.id}`))).toEqual([
+      "LS-000",
+      "LS-002",
+    ]);
+    expect(await rows(await get("outages", `${query}&pi=${pis[2]}`))).toEqual(["LS-002"]);
+    expect(await rows(await get("outages", query))).toEqual(["LS-000", "LS-001", "LS-002"]);
+  });
+});
+
 describe("the outages export", () => {
   async function outage(screenId: string, startedAt: string, endedAt: string | null) {
     const device = await prisma.device.create({

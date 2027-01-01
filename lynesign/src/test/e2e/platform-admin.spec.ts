@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 
@@ -66,6 +67,21 @@ test("suspend, reactivate, free and open a customer's account", async ({
   await admin.getByLabel("Password", { exact: true }).fill(adminPassword);
   await admin.getByRole("button", { name: "Sign in" }).click();
   await admin.waitForURL("**/admin");
+
+  // --- The admin downloads a report of the columns they choose ---------------
+  await admin.goto("/admin/dashboard");
+  await admin.getByRole("button", { name: "Export Pis" }).click();
+  const exporting = admin.getByRole("dialog");
+  await exporting.getByRole("checkbox", { name: "Time zone" }).uncheck();
+  const downloading = admin.waitForEvent("download");
+  await exporting.getByRole("button", { name: "Download" }).click();
+  const csv = await readFile(await (await downloading).path(), "utf8");
+  expect(csv).toContain(
+    "Pi ID,Status,Organization,Location,Screen,Last heard from,Player version\r\n",
+  );
+  await expect(exporting).toBeHidden();
+
+  await admin.goto("/admin");
   await admin.getByRole("link", { name: orgName }).click();
   await admin.waitForURL(`**/admin/organizations/${organizationId}`);
 
