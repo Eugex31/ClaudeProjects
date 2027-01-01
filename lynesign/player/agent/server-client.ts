@@ -199,6 +199,8 @@ function isAd(value: unknown): boolean {
     (value.kind === "IMAGE" || value.kind === "VIDEO") &&
     typeof value.lastDay === "string" &&
     /^\d{4}-\d{2}-\d{2}$/.test(value.lastDay) &&
+    typeof value.everySeconds === "number" &&
+    value.everySeconds >= 1 &&
     typeof mediaId === "string" &&
     MEDIA_ID.test(mediaId) &&
     typeof url === "string"

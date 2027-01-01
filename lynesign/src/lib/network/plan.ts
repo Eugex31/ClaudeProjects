@@ -35,6 +35,7 @@ export async function networkPlanFor(
     const campaigns = await prisma.networkCampaign.findMany({
       where: {
         enabled: true,
+        archivedAt: null,
         startsOn: { lte: today },
         endsOn: { gte: today },
         AND: [
@@ -45,7 +46,14 @@ export async function networkPlanFor(
         ],
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, kind: true, endsOn: true, mediaId: true, mediaKey: true },
+      select: {
+        id: true,
+        kind: true,
+        endsOn: true,
+        everyMinutes: true,
+        mediaId: true,
+        mediaKey: true,
+      },
     });
     if (campaigns.length === 0) return null;
 
@@ -55,10 +63,11 @@ export async function networkPlanFor(
       everySeconds: settings.everyMinutes * 60,
       seconds: settings.seconds,
       ads: await Promise.all(
-        campaigns.map(async ({ id, kind, endsOn, mediaId, mediaKey }) => ({
+        campaigns.map(async ({ id, kind, endsOn, everyMinutes, mediaId, mediaKey }) => ({
           id,
           kind: kind === "VIDEO" ? ("VIDEO" as const) : ("IMAGE" as const),
           lastDay: endsOn.toISOString().slice(0, 10),
+          everySeconds: everyMinutes * 60,
           media: {
             mediaId,
             url: await storage.createDownloadUrl(mediaKey, DOWNLOAD_URL_TTL_SECONDS),

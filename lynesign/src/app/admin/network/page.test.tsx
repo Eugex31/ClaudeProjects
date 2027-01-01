@@ -34,6 +34,7 @@ const campaign = {
   organizationIds: [] as string[],
   states: [] as string[],
   enabled: true,
+  everyMinutes: 15,
   shown: 7,
 };
 const list = vi.fn(async () => [
@@ -64,6 +65,7 @@ vi.mock("@/app/admin/network/actions", () => ({
   startAdUploadAction: vi.fn(),
   saveCampaignAction: vi.fn(),
   setCampaignEnabledAction: vi.fn(),
+  deleteCampaignAction: vi.fn(),
 }));
 vi.mock("@/app/(auth)/actions", () => ({ signOutAction: vi.fn() }));
 
@@ -92,6 +94,7 @@ describe("the network campaigns page", () => {
       "http://files.test/platform/network/a.png",
     );
     expect(within(vote).getByText("1 Oct 2026 to 3 Nov 2026")).toBeDefined();
+    expect(within(vote).getByText("Every 15 min")).toBeDefined();
     expect(within(vote).getByText("All customers")).toBeDefined();
     expect(within(vote).getByText("Everywhere")).toBeDefined();
     expect(within(vote).getByText("7")).toBeDefined();

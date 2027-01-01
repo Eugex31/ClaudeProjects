@@ -1644,6 +1644,7 @@ describe("breaks", () => {
           id: AD,
           kind: "IMAGE",
           lastDay: "2026-12-26",
+          everySeconds: 600,
           media: { mediaId: AD_FILE, url: `http://files.test/${AD_FILE}?sig=1` },
           ...over,
         },
@@ -1669,7 +1670,7 @@ describe("breaks", () => {
         everySeconds: 180,
         seconds: 15,
         weather: { place: "Winter Haven" },
-        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}` }],
+        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}`, everySeconds: 600 }],
       });
     });
 
@@ -1681,7 +1682,7 @@ describe("breaks", () => {
         seconds: 15,
         weather: null,
         sponsors: [],
-        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}` }],
+        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}`, everySeconds: 600 }],
       });
     });
 
@@ -1736,6 +1737,8 @@ describe("breaks", () => {
 
     it.each([
       ["with no time between breaks", { ...network(), everySeconds: 0 }],
+      ["with no time between an ad's showings", network({ everySeconds: 0 })],
+      ["with an ad that has no time of its own", network({ everySeconds: undefined })],
       ["with a zone that is not one", { ...network(), timeZone: "Houston" }],
       ["with a last day that is no date", network({ lastDay: "soon" })],
       ["with a file id that is a path", network({ media: { mediaId: "../x", url: "http://f/x" } })],

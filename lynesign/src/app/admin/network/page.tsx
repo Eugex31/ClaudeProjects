@@ -38,7 +38,7 @@ export default async function AdminNetworkPage() {
     <div className="space-y-6">
       <PageHeader
         title="Network campaigns"
-        description="Your own ads on your customers' screens, between their content. They take turns with the weather break."
+        description="Your own ads on your customers' screens, between their content, as often as each campaign says."
         actions={<CampaignDialog customers={customers} />}
       />
       <CampaignTable campaigns={rows} customers={customers} />

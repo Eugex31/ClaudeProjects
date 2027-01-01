@@ -33,7 +33,7 @@ const names = async (screen: Awaited<ReturnType<typeof screenIn>>, now = NOW) =>
 
 describe("networkPlanFor", () => {
   it("sends a screen the ad with how often breaks happen, whatever its weather switch", async () => {
-    const vote = await networkCampaign({ endsOn: day("2026-11-03") });
+    const vote = await networkCampaign({ endsOn: day("2026-11-03"), everyMinutes: 25 });
     const screen = await screenIn("TX");
 
     expect(await networkPlanFor(screen, NOW)).toEqual({
@@ -45,6 +45,7 @@ describe("networkPlanFor", () => {
           id: vote.id,
           kind: "IMAGE",
           lastDay: "2026-11-03",
+          everySeconds: 1500,
           media: { mediaId: vote.mediaId, url: expect.stringContaining(vote.mediaId) },
         },
       ],
@@ -53,6 +54,11 @@ describe("networkPlanFor", () => {
 
   it("is null when there is nothing to show", async () => {
     await networkCampaign({ enabled: false });
+    expect(await networkPlanFor(await screenIn("TX"), NOW)).toBeNull();
+  });
+
+  it("leaves out a deleted campaign", async () => {
+    await networkCampaign({ archivedAt: new Date() });
     expect(await networkPlanFor(await screenIn("TX"), NOW)).toBeNull();
   });
 

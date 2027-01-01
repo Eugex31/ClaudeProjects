@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  deleteCampaignAction,
   saveCampaignAction,
   setCampaignEnabledAction,
   startAdUploadAction,
@@ -19,6 +20,7 @@ vi.mock("@/app/admin/network/actions", () => ({
   })),
   saveCampaignAction: vi.fn(async () => ({})),
   setCampaignEnabledAction: vi.fn(async () => ({})),
+  deleteCampaignAction: vi.fn(async () => ({})),
 }));
 
 const sent = vi.fn(async () => new Response(null));
@@ -63,6 +65,7 @@ const vote: CampaignView = {
   who: "All customers",
   states: [],
   enabled: true,
+  everyMinutes: 30,
   shown: 1200,
 };
 
@@ -128,9 +131,20 @@ describe("adding a network campaign", () => {
       organizationIds: [],
       where: "everywhere",
       states: [],
+      everyMinutes: 10,
       uploadKey: "platform/network-uploads/abc",
     });
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sends how often the ad is to show", async () => {
+    await openNew();
+    pick(40);
+    fill("Show every (minutes)", "45");
+
+    await submit();
+
+    expect(saved()).toMatchObject({ everyMinutes: 45 });
   });
 
   it("sends the chosen customers and states", async () => {
@@ -199,7 +213,12 @@ describe("editing a network campaign", () => {
     await submit();
 
     expect(startAdUploadAction).not.toHaveBeenCalled();
-    expect(saved()).toMatchObject({ id: "n1", name: "Vote early", uploadKey: undefined });
+    expect(saved()).toMatchObject({
+      id: "n1",
+      name: "Vote early",
+      everyMinutes: 30,
+      uploadKey: undefined,
+    });
   });
 });
 
@@ -215,6 +234,36 @@ describe("the campaign table", () => {
     await click("Switch off Vote");
 
     expect(setCampaignEnabledAction).toHaveBeenCalledWith("n1", false);
+  });
+
+  it("shows how often each campaign runs", () => {
+    render(<CampaignTable campaigns={[vote]} customers={CUSTOMERS} />);
+
+    expect(screen.getByText("Every 30 min")).toBeDefined();
+  });
+
+  it("deletes a campaign once that is confirmed", async () => {
+    render(<CampaignTable campaigns={[vote]} customers={CUSTOMERS} />);
+
+    await click("Delete Vote");
+    expect(deleteCampaignAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toContain("cannot be undone");
+
+    await click("Delete campaign");
+
+    expect(deleteCampaignAction).toHaveBeenCalledWith("n1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stays open with the reason a campaign was not deleted", async () => {
+    vi.mocked(deleteCampaignAction).mockResolvedValueOnce({ error: "That is gone." });
+    render(<CampaignTable campaigns={[vote]} customers={CUSTOMERS} />);
+
+    await click("Delete Vote");
+    await click("Delete campaign");
+
+    expect(screen.getByRole("alert").textContent).toBe("That is gone.");
+    expect(screen.getByRole("dialog")).toBeDefined();
   });
 
   it("says so when there are none", () => {

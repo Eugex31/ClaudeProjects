@@ -330,7 +330,12 @@ export function createAgent(deps: {
     const today = zonedNow(now, network.timeZone).date;
     return network.ads
       .filter((ad) => today <= ad.lastDay && asides.has(ad.media.mediaId))
-      .map(({ id, kind, media }) => ({ id, kind, url: `/media/${media.mediaId}` }));
+      .map(({ id, kind, everySeconds, media }) => ({
+        id,
+        kind,
+        everySeconds,
+        url: `/media/${media.mediaId}`,
+      }));
   }
 
   /** The breaks as they are to be shown now, beside what is on screen. */

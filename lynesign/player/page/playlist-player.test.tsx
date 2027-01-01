@@ -39,7 +39,7 @@ const video = (id: string, seconds = 0, url?: string) => item(id, "VIDEO", secon
 const web = (id: string, seconds = 5) => item(id, "WEB", seconds, `https://${id}.test/`);
 
 const newLog = (): React.RefObject<BreakLog> => ({
-  current: { last: null, turns: 0, ads: 0, adNext: false },
+  current: { weather: null, turns: 0, ads: new Map() },
 });
 
 function mount(
@@ -744,7 +744,12 @@ describe("breaks", () => {
 
 describe("network ads", () => {
   type Ad = PlayerBreaks["ads"][number];
-  const ad = (id: string, kind: Ad["kind"] = "IMAGE"): Ad => ({ id, kind, url: `/media/${id}` });
+  const ad = (id: string, kind: Ad["kind"] = "IMAGE", everySeconds = 10): Ad => ({
+    id,
+    kind,
+    url: `/media/${id}`,
+    everySeconds,
+  });
   const weather: PlayerBreaks["weather"] = {
     place: "Winter Haven",
     unit: "F",
@@ -773,17 +778,100 @@ describe("network ads", () => {
     advance(15_000);
   }
 
-  it("takes turns with the weather, and the ads take turns among themselves", () => {
-    const player = mount([image("a", 10)], true, withAds([ad("one"), ad("two")]));
-    const breaks: (string | null)[] = [];
-
-    for (let round = 0; round < 4; round++) {
+  /** What follows each of `rounds` content items: "weather", an ad's file, or null. */
+  function gaps(player: Player, rounds: number) {
+    const seen: (string | null)[] = [];
+    for (let round = 0; round < rounds; round++) {
       show(player);
-      breaks.push(player.card() ? "weather" : player.src());
+      const isBreak = player.card() !== null || player.src() !== "/media/a";
+      seen.push(player.card() ? "weather" : isBreak ? player.src()!.slice(7) : null);
+      if (isBreak) sit(player);
+    }
+    return seen;
+  }
+  const content = [image("a", 10)];
+
+  it("shows a campaign it has just received at the next gap, then after its minutes", () => {
+    const player = mount(content, true, withAds([ad("one", "IMAGE", 30)], false));
+
+    // Shown at 10 s, so due again at 40 s: the gaps after it are at 35 and 45 s.
+    expect(gaps(player, 4)).toEqual(["one", null, "one", null]);
+  });
+
+  it("runs each campaign by its own minutes, whatever the others do", () => {
+    const often = ad("often", "IMAGE", 60);
+    const seldom = ad("seldom", "IMAGE", 200);
+    const player = mount(content, true, withAds([often, seldom], false));
+    const started: Record<string, number[]> = { often: [], seldom: [] };
+
+    const begin = Date.now();
+    while (Date.now() - begin < 1_200_000) {
+      show(player);
+      if (player.src() === "/media/a") continue;
+      started[player.src()!.slice(7)].push((Date.now() - begin) / 1000);
       sit(player);
     }
 
-    expect(breaks).toEqual(["weather", "/media/one", "weather", "/media/two"]);
+    // Never early, and late by no more than an item and the other's turn.
+    for (const [every, times] of [
+      [60, started.often],
+      [200, started.seldom],
+    ] as const) {
+      const apart = times.slice(1).map((time, i) => time - times[i]);
+      expect(Math.min(...apart)).toBeGreaterThanOrEqual(every);
+      expect(Math.max(...apart)).toBeLessThanOrEqual(every + 35);
+    }
+    expect(started.often.length).toBeGreaterThanOrEqual(13);
+    expect(started.seldom.length).toBe(6);
+  });
+
+  it("puts one thing between two items, the longest waiting first", () => {
+    const ads = [ad("one", "IMAGE", 1), ad("two", "IMAGE", 1), ad("three", "IMAGE", 1)];
+    const player = mount(content, true, withAds(ads, false));
+
+    // Never two in a row: each round begins with the content back on screen.
+    expect(gaps(player, 5)).toEqual(["one", "two", "three", "one", "two"]);
+  });
+
+  it("gives the weather its own time, with campaigns running", () => {
+    const player = mount(content, true, {
+      ...withAds([ad("one", "IMAGE", 600)]),
+      everySeconds: 30,
+    });
+
+    // The ad at 10 s; the weather 30 s from the start, then 30 s after it ended.
+    expect(gaps(player, 6)).toEqual(["one", "weather", null, null, "weather", null]);
+  });
+
+  it("shows an ad again at the next gap when a change of content cut it short", () => {
+    const log = newLog();
+    const breaks = withAds([ad("one", "IMAGE", 600)], false);
+    const first = mount(content, true, breaks, log);
+    show(first);
+    expect(first.src()).toBe("/media/one");
+    first.unmount();
+
+    const second = mount(content, true, breaks, log);
+    expect(gaps(second, 2)).toEqual(["one", null]);
+  });
+
+  it("makes an ad that cannot be shown wait its minutes", () => {
+    const player = mount(content, true, withAds([ad("one", "IMAGE", 600)], false));
+    show(player);
+    fireEvent.error(player.img()!);
+
+    expect(gaps(player, 3)).toEqual([null, null, null]);
+  });
+
+  it("remembers when each campaign showed across a change of content", () => {
+    const log = newLog();
+    const breaks = withAds([ad("one", "IMAGE", 600)], false);
+    const first = mount(content, true, breaks, log);
+    expect(gaps(first, 1)).toEqual(["one"]);
+    first.unmount();
+
+    const second = mount(content, true, breaks, log);
+    expect(gaps(second, 3)).toEqual([null, null, null]);
   });
 
   it("shows ads alone where there is no weather, and reports each", () => {

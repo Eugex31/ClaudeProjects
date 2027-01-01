@@ -3,7 +3,7 @@
 // a renewed link never starts it over. An item that cannot be played loses its
 // turn and gets another one on the next round. When a break is due, it goes
 // between two items: an item is never cut short for one. A break is the weather
-// or a network ad, which take turns when there are both.
+// or a network ad. Each has its own timing, and one goes at a time.
 
 import * as React from "react";
 
@@ -95,21 +95,21 @@ export interface PlaylistPlayerProps {
 /** What a screen remembers about its breaks from one content to the next. */
 export type BreakLog = {
   /**
-   * When the last break was on screen, or before the first one, when content
-   * first was. On the clock that never jumps, unlike the wall clock of a Pi 4.
+   * When the weather was last on screen, or before that, when content first was.
+   * These times are on the clock that never jumps, unlike the wall clock of a Pi 4.
    */
-  last: number | null;
+  weather: number | null;
   /** How many breaks have had a sponsor, which says whose turn it is. */
   turns: number;
-  /** How many breaks have been an ad, which says which ad's turn it is. */
-  ads: number;
-  /** Whether the next break is an ad's turn, the last one having been the weather. */
-  adNext: boolean;
+  /** By campaign: when its ad last had its turn, or for one yet to, when it arrived. */
+  ads: Map<string, { at: number; shown: boolean }>;
 };
 
 /** A break on screen, with what it had when it began: an ad, or else the weather. */
 type Pause = {
   seconds: number;
+  /** When it began, on the clock that never jumps. */
+  began: number;
   ad: PlayerAd | null;
   sponsor: PlayerBreaks["sponsors"][number] | null;
 };
@@ -149,7 +149,7 @@ export function PlaylistPlayer({
   const [pause, setPause] = React.useState<Pause | null>(null);
 
   React.useEffect(() => {
-    breakLogRef.current.last ??= performance.now();
+    breakLogRef.current.weather ??= performance.now();
   }, [breakLogRef]);
 
   const canShow = (item: ManifestItem) => online || item.kind !== "WEB";
@@ -182,19 +182,35 @@ export function PlaylistPlayer({
     });
   };
 
-  /** The break to show now that an item has had its turn, or null when none is due. */
+  /**
+   * The break to show now that an item has had its turn, or null when none is
+   * due. Only one is given: of the weather and the ads that are due, the one
+   * waiting longest. The others stay due for the gaps after.
+   */
   const dueBreak = (): Pause | null => {
     const log = breakLogRef.current;
-    if (!breaks || count === 0 || log.last === null) return null;
-    if (performance.now() - log.last < breaks.everySeconds * 1000) return null;
-    // Counts from here too, in case a change of content cuts this one short.
-    log.last = performance.now();
+    if (!breaks || count === 0 || log.weather === null) return null;
+    const now = performance.now();
     const { seconds, weather, sponsors, ads } = breaks;
-    const isAd = ads.length > 0 && (!weather || log.adNext);
-    log.adNext = !isAd;
-    if (isAd) return { seconds, ad: ads[log.ads++ % ads.length], sponsor: null };
+
+    let next: { ad: PlayerAd | null; since: number } | null = null;
+    const weatherDue = log.weather + breaks.everySeconds * 1000;
+    if (weather && weatherDue <= now) next = { ad: null, since: weatherDue };
+    for (const ad of ads) {
+      let last = log.ads.get(ad.id);
+      if (!last) log.ads.set(ad.id, (last = { at: now, shown: false }));
+      // One the screen has only just received is due at once.
+      const since = last.shown ? last.at + ad.everySeconds * 1000 : last.at;
+      if (since <= now && (!next || since < next.since)) next = { ad, since };
+    }
+    if (!next) return null;
+    // An ad is marked only once its turn ends, so that one a change of content
+    // cut short is still due.
+    if (next.ad) return { seconds, began: now, ad: next.ad, sponsor: null };
+    // Counts from here too, in case a change of content cuts this one short.
+    log.weather = now;
     const sponsor = sponsors.length > 0 ? sponsors[log.turns++ % sponsors.length] : null;
-    return { seconds, ad: null, sponsor };
+    return { seconds, began: now, ad: null, sponsor };
   };
 
   const onScreen = turn.over ? null : turn.item;
@@ -221,7 +237,8 @@ export function PlaylistPlayer({
           ad={pause.ad}
           seconds={pause.seconds}
           onDone={(shown) => {
-            breakLogRef.current.last = performance.now();
+            // One that could not be shown waits its minutes too.
+            breakLogRef.current.ads.set(pause.ad!.id, { at: pause.began, shown: true });
             setPause(null);
             if (shown) onAdShown(pause.ad!.id, shown.startedAt, shown.seconds);
           }}
@@ -233,7 +250,7 @@ export function PlaylistPlayer({
           logoUrl={pause.sponsor?.logoUrl ?? null}
           weather={breaks?.weather ?? null}
           onDone={(withLogo) => {
-            breakLogRef.current.last = performance.now();
+            breakLogRef.current.weather = performance.now();
             setPause(null);
             if (pause.sponsor && withLogo) {
               onBreakShown(pause.sponsor.id, withLogo.startedAt, withLogo.seconds);

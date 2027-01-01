@@ -82,6 +82,24 @@ describe("POST /api/player/events -- network campaigns", () => {
     expect(await prisma.playbackEvent.count()).toBe(0);
   });
 
+  it("still records a showing of a campaign deleted since", async () => {
+    const vote = await networkCampaign({ archivedAt: new Date() });
+    const { screen, token } = await makeScreen();
+
+    const answer = await send(token, [
+      {
+        id: "showing-3",
+        screenId: screen.id,
+        source: "network",
+        adId: vote.id,
+        airedAt: new Date().toISOString(),
+        durationSeconds: 15,
+      },
+    ]);
+
+    expect(answer).toEqual({ accepted: 1, duplicates: 0, dropped: 0 });
+  });
+
   it("drops one that names no campaign there is", async () => {
     const { screen, token } = await makeScreen();
 

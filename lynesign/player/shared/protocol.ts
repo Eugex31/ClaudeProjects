@@ -71,7 +71,7 @@ export type NoDisplayNote = {
 
 /**
  * The breaks as the page is to show them now: the weather, network ads, or both,
- * which then take turns.
+ * one at a time between items.
  */
 export type PlayerBreaks = {
   everySeconds: number;
@@ -80,11 +80,17 @@ export type PlayerBreaks = {
   weather: WeatherView | null;
   /** Those whose logo is on the card, in the order they take turns. */
   sponsors: { id: string; logoUrl: string }[];
-  /** Those whose file is on the card and whose last day is not past, in turn order. */
+  /** Those whose file is on the card and whose last day is not past, in the order to show those equally due. */
   ads: PlayerAd[];
 };
 
-export type PlayerAd = { id: string; kind: "IMAGE" | "VIDEO"; url: string };
+export type PlayerAd = {
+  id: string;
+  kind: "IMAGE" | "VIDEO";
+  url: string;
+  /** At most this often on screen. */
+  everySeconds: number;
+};
 
 /** What the server answers to a sync, as far as the player uses it. */
 export type SyncResponse = {

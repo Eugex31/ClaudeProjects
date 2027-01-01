@@ -22,7 +22,7 @@ type ReadyState = Extract<PlayerState, { status: "ready" }>;
 export function App(): React.JSX.Element {
   const state = useAgentState();
   // Here, so that a change of content does not forget it.
-  const breakLogRef = React.useRef<BreakLog>({ last: null, turns: 0, ads: 0, adNext: false });
+  const breakLogRef = React.useRef<BreakLog>({ weather: null, turns: 0, ads: new Map() });
   const [wifiOpen, closeWifi] = useWifiKey(state?.status === "ready" && !state.online);
 
   return (

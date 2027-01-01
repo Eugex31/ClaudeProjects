@@ -5,11 +5,12 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  deleteCampaignAction,
   saveCampaignAction,
   setCampaignEnabledAction,
   startAdUploadAction,
 } from "@/app/admin/network/actions";
-import { AD_ACCEPT, adFileError } from "@/lib/validation/network";
+import { AD_ACCEPT, adFileError, CAMPAIGN_MINUTES } from "@/lib/validation/network";
 import { StatesPicker } from "@/components/app/states-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,7 @@ export interface CampaignView {
   /** State codes; none means everywhere. */
   states: string[];
   enabled: boolean;
+  everyMinutes: number;
   /** How many times it has been on a screen. */
   shown: number;
 }
@@ -162,6 +164,7 @@ function CampaignForm({
       organizationIds: who === "chosen" ? chosen : [],
       where: where as "everywhere" | "states",
       states: where === "states" ? states : [],
+      everyMinutes: Number(field("everyMinutes")),
     };
 
     setError(null);
@@ -235,6 +238,22 @@ function CampaignForm({
             required
           />
         </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="campaign-every">Show every (minutes)</Label>
+        <Input
+          id="campaign-every"
+          name="everyMinutes"
+          type="number"
+          min={CAMPAIGN_MINUTES.min}
+          max={CAMPAIGN_MINUTES.max}
+          defaultValue={campaign?.everyMinutes ?? CAMPAIGN_MINUTES.default}
+          required
+        />
+        <p className="text-xs text-body">
+          It shows after the item on screen finishes, so long videos make it less often.
+        </p>
       </div>
 
       <Choice
@@ -317,8 +336,8 @@ export function CampaignDialog({
         <DialogHeader>
           <DialogTitle>{campaign ? "Edit campaign" : "Add campaign"}</DialogTitle>
           <DialogDescription>
-            Shown from the first day to the last, counted where each screen is. Campaigns that
-            share a screen take turns.
+            Shown from the first day to the last, counted where each screen is. Only one ad or
+            weather card goes between two items.
           </DialogDescription>
         </DialogHeader>
         <CampaignForm campaign={campaign} customers={customers} onSaved={() => setOpen(false)} />
@@ -327,7 +346,58 @@ export function CampaignDialog({
   );
 }
 
-/** Every campaign, with its switch and its Edit button. */
+/** "Delete", and the dialog that asks first. */
+function DeleteCampaign({ campaign }: { campaign: CampaignView }) {
+  const [open, setOpen] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, startTransition] = React.useTransition();
+
+  function onDelete() {
+    setError(null);
+    startTransition(async () => {
+      const result = await deleteCampaignAction(campaign.id);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      toast.success(`${campaign.name} was deleted.`);
+      setOpen(false);
+    });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setError(null);
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label={`Delete ${campaign.name}`}>
+          Delete
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete {campaign.name}</DialogTitle>
+          <DialogDescription>
+            It stops showing on screens and its file is removed. Its showings stay in the
+            export. This cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        {error ? <Refusal>{error}</Refusal> : null}
+        <DialogFooter showCloseButton>
+          <Button variant="destructive" disabled={pending} onClick={onDelete}>
+            {pending ? "Deleting" : "Delete campaign"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Every campaign, with its switch and its Edit and Delete buttons. */
 export function CampaignTable({
   campaigns,
   customers,
@@ -395,7 +465,10 @@ export function CampaignTable({
                 <div className="font-medium">{campaign.name}</div>
                 <div className="text-xs text-body">{campaign.advertiser}</div>
               </TableCell>
-              <TableCell className="max-w-32 whitespace-normal">{campaign.dates}</TableCell>
+              <TableCell className="max-w-32 whitespace-normal">
+                <div>{campaign.dates}</div>
+                <div className="text-xs text-body">Every {campaign.everyMinutes} min</div>
+              </TableCell>
               <TableCell className="max-w-48 whitespace-normal">
                 <div>{campaign.who}</div>
                 <div className="text-xs text-body">
@@ -420,6 +493,7 @@ export function CampaignTable({
                   >
                     {campaign.enabled ? "Switch off" : "Switch on"}
                   </Button>
+                  <DeleteCampaign campaign={campaign} />
                 </div>
               </TableCell>
             </TableRow>

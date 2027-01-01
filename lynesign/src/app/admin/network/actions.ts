@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 
-import { saveCampaign, setCampaignEnabled, startAdUpload } from "@/lib/platform/network";
+import {
+  deleteCampaign,
+  saveCampaign,
+  setCampaignEnabled,
+  startAdUpload,
+} from "@/lib/platform/network";
 import type { CampaignInput } from "@/lib/validation/network";
 
 /**
@@ -25,4 +30,8 @@ export async function saveCampaignAction(input: CampaignInput) {
 
 export async function setCampaignEnabledAction(id: string, enabled: boolean) {
   return refreshed(setCampaignEnabled(id, enabled));
+}
+
+export async function deleteCampaignAction(id: string) {
+  return refreshed(deleteCampaign(id));
 }

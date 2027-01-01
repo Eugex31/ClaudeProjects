@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db/root";
 import {
+  deleteCampaign,
   listCampaigns,
   listCustomers,
   saveCampaign,
@@ -65,6 +66,7 @@ const fields = (over: Record<string, unknown> = {}) =>
     organizationIds: [],
     where: "everywhere",
     states: [],
+    everyMinutes: 10,
     ...over,
   }) as CampaignInput;
 
@@ -83,6 +85,7 @@ describe("who may", () => {
       () => startAdUpload(10, "image/png"),
       () => saveCampaign(fields()),
       () => setCampaignEnabled("x", false),
+      () => deleteCampaign("x"),
     ]) {
       await expect(call()).rejects.toThrow("NOT_FOUND");
     }
@@ -118,6 +121,7 @@ describe("saveCampaign", () => {
       organizationIds: [],
       states: [],
       enabled: true,
+      everyMinutes: 10,
     });
     expect(await storage.headObject(row.mediaKey)).not.toBeNull();
     expect(await storage.headObject(uploadKey)).toBeNull();
@@ -168,6 +172,10 @@ describe("saveCampaign", () => {
     ["a customer there is not", { who: "chosen", organizationIds: ["nobody"] }],
     ["no state chosen", { where: "states" }],
     ["a state there is not", { where: "states", states: ["ZZ"] }],
+    ["no minutes", { everyMinutes: undefined }],
+    ["every 0 minutes", { everyMinutes: 0 }],
+    ["every 241 minutes", { everyMinutes: 241 }],
+    ["part of a minute", { everyMinutes: 1.5 }],
     ["no file", {}],
     ["a key that is no upload", { uploadKey: "platform/sponsors/x.png" }],
     ["an upload that never arrived", { uploadKey: `platform/network-uploads/${"0".repeat(32)}` }],
@@ -200,6 +208,79 @@ describe("setCampaignEnabled", () => {
     expect(await setCampaignEnabled(campaign.id, false)).toEqual({});
     expect(await only()).toMatchObject({ enabled: false });
     expect(await setCampaignEnabled(randomUUID(), false)).toEqual({ error: expect.any(String) });
+  });
+});
+
+describe("deleteCampaign", () => {
+  /** A saved campaign with its file in storage and one showing. */
+  async function shown() {
+    await saveCampaign(fields({ uploadKey: await upload(pngHeader(8, 8)) }));
+    const campaign = await only();
+    await prisma.networkPlay.create({
+      data: {
+        id: randomUUID(),
+        campaignId: campaign.id,
+        screenId: "s",
+        customer: "Acme",
+        location: "Main",
+        screen: "Front",
+        day: new Date("2026-10-01T00:00:00Z"),
+        airedAt: new Date("2026-10-01T12:00:00Z"),
+        durationSeconds: 15,
+      },
+    });
+    return campaign;
+  }
+
+  it("takes it off the list, removes its file, keeps its showings and records it", async () => {
+    const campaign = await shown();
+
+    expect(await deleteCampaign(campaign.id)).toEqual({});
+
+    expect(await listCampaigns()).toEqual([]);
+    expect(await storage.headObject(campaign.mediaKey)).toBeNull();
+    expect(await prisma.networkPlay.count({ where: { campaignId: campaign.id } })).toBe(1);
+    expect(await only()).toMatchObject({ archivedAt: expect.any(Date) });
+    expect(await prisma.auditLog.findMany({ where: { action: "network.delete" } })).toHaveLength(1);
+  });
+
+  it("leaves a deleted campaign deleted", async () => {
+    const campaign = await shown();
+    await deleteCampaign(campaign.id);
+    const gone = { error: expect.any(String) };
+
+    expect(await deleteCampaign(campaign.id)).toEqual(gone);
+    expect(await setCampaignEnabled(campaign.id, true)).toEqual(gone);
+    expect(await saveCampaign(fields({ id: campaign.id }))).toEqual(gone);
+    expect(await prisma.auditLog.count({ where: { action: "network.delete" } })).toBe(1);
+  });
+
+  it("refuses an edit of a campaign deleted while its new file was being taken", async () => {
+    const campaign = await shown();
+    const uploadKey = await upload(MP4, "video/mp4");
+    const put = storage.putObject.bind(storage);
+    let kept = "";
+    const spy = vi.spyOn(storage, "putObject").mockImplementation(async (key, bytes, type) => {
+      await put(key, bytes, type);
+      kept = key;
+      await deleteCampaign(campaign.id);
+    });
+
+    const answer = await saveCampaign(fields({ id: campaign.id, uploadKey })).finally(() =>
+      spy.mockRestore(),
+    );
+
+    expect(answer).toEqual({ error: "That campaign no longer exists." });
+    expect(await storage.headObject(kept)).toBeNull();
+    expect(await only()).toMatchObject({ mediaId: campaign.mediaId });
+    expect(await prisma.auditLog.count({ where: { action: "network.update" } })).toBe(0);
+  });
+
+  it.each([["gone"], [undefined], [{ not: "x" }]])("refuses the id %j", async (id) => {
+    const campaign = await networkCampaign();
+
+    expect(await deleteCampaign(id as string)).toEqual({ error: expect.any(String) });
+    expect(await only()).toMatchObject({ id: campaign.id, archivedAt: null });
   });
 });
 

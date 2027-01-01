@@ -20,7 +20,7 @@ import {
  * A network campaign, from its upload to its count, with the real player program
  * and its page: the Owner adds it, a customer's screen with no weather downloads
  * it and shows it between its content, the Owner sees that counted and exports
- * it, and switching the campaign off takes it off the screen's breaks.
+ * it, then switches the campaign off and deletes it, keeping the count.
  */
 
 const SAMPLE_PNG = path.join(__dirname, "../fixtures/sample.png");
@@ -38,7 +38,7 @@ test.afterAll(async () => {
   }
 });
 
-test("a network campaign is shown on a screen, counted, exported and switched off", async ({
+test("a network campaign is shown on a screen, counted, exported and deleted", async ({
   page: owner,
   context,
   baseURL,
@@ -56,12 +56,14 @@ test("a network campaign is shown on a screen, counted, exported and switched of
   await dialog.getByLabel("Picture or video").setInputFiles(SAMPLE_PNG);
   await dialog.getByLabel("First day").fill(dayFromToday(-2));
   await dialog.getByLabel("Last day").fill(dayFromToday(30));
+  await dialog.getByLabel("Show every (minutes)").fill("1");
   await dialog.getByRole("button", { name: "Save campaign" }).click();
   await expect(dialog).toHaveCount(0);
   const row = owner.getByRole("row").filter({ hasText: "Friends of Pat" });
   await expect(row.getByRole("cell", { name: "0", exact: true })).toBeVisible();
   await expect(row.getByRole("img", { name: "Vote preview" })).toBeVisible();
-  const { id, mediaId } = await prisma.networkCampaign.findFirstOrThrow();
+  await expect(row.getByText("Every 1 min")).toBeVisible();
+  const { id, mediaId, mediaKey } = await prisma.networkCampaign.findFirstOrThrow();
 
   // --- The player pairs and shows the ad between its content ----------------
   const dataDir = await mkdtemp(path.join(tmpdir(), "lynesign-player-"));
@@ -82,8 +84,9 @@ test("a network campaign is shown on a screen, counted, exported and switched of
     expect(onCard.equals(await readFile(SAMPLE_PNG))).toBe(true);
     await expect(ad).toHaveCount(0, { timeout: 15_000 });
 
+    // A player just paired first sends its records a minute after it started.
     await expect
-      .poll(() => prisma.networkPlay.count({ where: { campaignId: id } }), { timeout: 30_000 })
+      .poll(() => prisma.networkPlay.count({ where: { campaignId: id } }), { timeout: 90_000 })
       .toBe(1);
   } finally {
     await screenPage.close();
@@ -99,9 +102,18 @@ test("a network campaign is shown on a screen, counted, exported and switched of
   const csv = await readFile(await (await downloading).path(), "utf8");
   expect(csv).toContain(`,Vote,Friends of Pat,${organization},Player Location,Player Screen,1,5`);
 
-  // --- And switches it off --------------------------------------------------
+  // --- Switches it off, then deletes it -------------------------------------
   await owner.getByRole("button", { name: "Switch off Vote" }).click();
   await expect(owner.getByRole("button", { name: "Switch on Vote" })).toBeVisible();
+  await owner.getByRole("button", { name: "Delete Vote" }).click();
+  await owner.getByRole("button", { name: "Delete campaign" }).click();
+  await expect(owner.getByText("No network campaigns yet.")).toBeVisible();
+  expect(await storage.headObject(mediaKey)).toBeNull();
+
+  // Its showing is still reported, under its name.
+  const again = owner.waitForEvent("download");
+  await owner.getByRole("button", { name: "Export plays" }).click();
+  expect(await readFile(await (await again).path(), "utf8")).toContain(",Vote,Friends of Pat,");
 });
 
 /** A date `days` from today, as a date field takes it. */

@@ -47,15 +47,17 @@ export type CampaignRow = {
   organizationIds: string[];
   states: string[];
   enabled: boolean;
+  everyMinutes: number;
   /** How many times it has been on a screen, in the 400 days kept. */
   shown: number;
 };
 
-/** Every campaign, newest first. */
+/** Every campaign not deleted, newest first. */
 export async function listCampaigns(): Promise<CampaignRow[]> {
   await requirePlatform("network.manage");
   const [campaigns, counts] = await Promise.all([
     prisma.networkCampaign.findMany({
+      where: { archivedAt: null },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
@@ -69,6 +71,7 @@ export async function listCampaigns(): Promise<CampaignRow[]> {
         organizationIds: true,
         states: true,
         enabled: true,
+        everyMinutes: true,
       },
     }),
     prisma.networkPlay.groupBy({ by: ["campaignId"], _count: { _all: true } }),
@@ -168,7 +171,7 @@ async function save(
   actorId: string,
   data: ReturnType<typeof campaignSchema.parse>,
 ): Promise<{ error?: string }> {
-  const { id, uploadKey, name, advertiser, startsOn, endsOn } = data;
+  const { id, uploadKey, name, advertiser, startsOn, endsOn, everyMinutes } = data;
   const allCustomers = data.who === "all";
   const organizationIds = allCustomers ? [] : [...new Set(data.organizationIds)];
   const states = data.where === "states" ? [...new Set(data.states)] : [];
@@ -176,7 +179,10 @@ async function save(
   const before =
     id === undefined
       ? null
-      : await prisma.networkCampaign.findUnique({ where: { id }, select: { mediaKey: true } });
+      : await prisma.networkCampaign.findUnique({
+          where: { id, archivedAt: null },
+          select: { mediaKey: true },
+        });
   if (id !== undefined && !before) return { error: NOT_FOUND };
   if (!before && !uploadKey) return { error: "Choose a picture or video." };
   if (!allCustomers) {
@@ -199,12 +205,20 @@ async function save(
     allCustomers,
     organizationIds,
     states,
+    everyMinutes,
   };
-  await prisma.$transaction(async (tx) => {
-    const saved =
-      id === undefined
-        ? await tx.networkCampaign.create({ data: { ...details, ...file! } })
-        : await tx.networkCampaign.update({ where: { id }, data: { ...details, ...file } });
+  const saved = await prisma.$transaction(async (tx) => {
+    let targetId = id;
+    if (targetId === undefined) {
+      targetId = (await tx.networkCampaign.create({ data: { ...details, ...file! } })).id;
+    } else {
+      // It can have been deleted while the new file was being taken.
+      const { count } = await tx.networkCampaign.updateMany({
+        where: { id: targetId, archivedAt: null },
+        data: { ...details, ...file },
+      });
+      if (count === 0) return false;
+    }
     await tx.auditLog.create({
       data: {
         organizationId: null,
@@ -212,7 +226,7 @@ async function save(
         actorId,
         action: id === undefined ? "network.create" : "network.update",
         targetType: "NetworkCampaign",
-        targetId: saved.id,
+        targetId,
         metadata: {
           name,
           advertiser,
@@ -221,11 +235,17 @@ async function save(
           allCustomers,
           organizationIds,
           states,
+          everyMinutes,
           ...(file && { mediaId: file.mediaId }),
         },
       },
     });
+    return true;
   });
+  if (!saved) {
+    if (file) await discard(file.mediaKey);
+    return { error: NOT_FOUND };
+  }
   if (file && before) await discard(before.mediaKey);
   return {};
 }
@@ -240,7 +260,10 @@ export async function setCampaignEnabled(
   if (typeof enabled !== "boolean") return { error: "Choose on or off." };
 
   return prisma.$transaction(async (tx) => {
-    const { count } = await tx.networkCampaign.updateMany({ where: { id }, data: { enabled } });
+    const { count } = await tx.networkCampaign.updateMany({
+      where: { id, archivedAt: null },
+      data: { enabled },
+    });
     if (count === 0) return { error: NOT_FOUND };
     await tx.auditLog.create({
       data: {
@@ -255,4 +278,42 @@ export async function setCampaignEnabled(
     });
     return {};
   });
+}
+
+/**
+ * Takes a campaign off the page and the screens and removes its file. Its row and
+ * showings stay, so the export can still report it.
+ */
+export async function deleteCampaign(id: string): Promise<{ error?: string }> {
+  const caller = await requirePlatform("network.manage");
+  if (typeof id !== "string") return { error: NOT_FOUND };
+
+  const gone = await prisma.$transaction(async (tx) => {
+    // Counted, so that of two deletes at once only one goes on. It also holds the
+    // row, so the file read next is the one no save can still replace.
+    const { count } = await tx.networkCampaign.updateMany({
+      where: { id, archivedAt: null },
+      data: { archivedAt: new Date() },
+    });
+    if (count === 0) return null;
+    const campaign = await tx.networkCampaign.findUniqueOrThrow({
+      where: { id },
+      select: { name: true, advertiser: true, mediaKey: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: null,
+        actorType: "USER",
+        actorId: caller.id,
+        action: "network.delete",
+        targetType: "NetworkCampaign",
+        targetId: id,
+        metadata: { name: campaign.name, advertiser: campaign.advertiser },
+      },
+    });
+    return campaign;
+  });
+  if (!gone) return { error: NOT_FOUND };
+  await discard(gone.mediaKey);
+  return {};
 }

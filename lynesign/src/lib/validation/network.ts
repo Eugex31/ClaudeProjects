@@ -8,6 +8,10 @@ export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 /** Each side. A screen decodes the whole picture, however small its file. */
 export const MAX_PICTURE_PIXELS = 4096;
 
+/** How often one campaign may be asked to run on a screen. */
+export const CAMPAIGN_MINUTES = { min: 1, max: 240, default: 10 };
+const MINUTES_REFUSED = "Show it every 1 to 240 minutes.";
+
 export const PICTURE_TYPES = ["image/png", "image/jpeg"];
 export const VIDEO_TYPE = "video/mp4";
 export const AD_ACCEPT = [...PICTURE_TYPES, VIDEO_TYPE].join(",");
@@ -46,6 +50,11 @@ export const campaignSchema = z
     organizationIds: z.array(z.string()),
     where: z.enum(["everywhere", "states"], { message: "Choose where the ad appears." }),
     states: z.array(state),
+    everyMinutes: z
+      .number({ message: MINUTES_REFUSED })
+      .int(MINUTES_REFUSED)
+      .min(CAMPAIGN_MINUTES.min, MINUTES_REFUSED)
+      .max(CAMPAIGN_MINUTES.max, MINUTES_REFUSED),
     uploadKey: z.string().regex(UPLOAD_KEY, "The upload is not there. Try again.").optional(),
   })
   .refine((campaign) => campaign.endsOn >= campaign.startsOn, {
