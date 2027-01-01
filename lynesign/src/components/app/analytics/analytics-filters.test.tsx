@@ -90,4 +90,53 @@ describe("AnalyticsFilters", () => {
       "/analytics?from=2026-08-01&to=2026-08-31&location=loc2",
     );
   });
+
+  it("narrows to one piece of content, and keeps it when another filter moves", () => {
+    const content = [{ id: "m1", name: "Poster" }];
+    const { getByLabelText, rerender } = render(
+      <AnalyticsFilters
+        from="2026-08-01"
+        to="2026-08-31"
+        screens={screens}
+        locations={locations}
+        content={content}
+      />,
+    );
+
+    fireEvent.change(getByLabelText("Content"), { target: { value: "m1" } });
+    expect(push).toHaveBeenCalledWith("/analytics?from=2026-08-01&to=2026-08-31&content=m1");
+
+    rerender(
+      <AnalyticsFilters
+        from="2026-08-01"
+        to="2026-08-31"
+        screens={screens}
+        locations={locations}
+        content={content}
+        selectedContent="m1"
+      />,
+    );
+    fireEvent.change(getByLabelText("Location"), { target: { value: "loc2" } });
+    expect(push).toHaveBeenLastCalledWith(
+      "/analytics?from=2026-08-01&to=2026-08-31&location=loc2&content=m1",
+    );
+  });
+
+  it("shows a picked content that is gone, so that the filter can be cleared", () => {
+    const { getByLabelText } = render(
+      <AnalyticsFilters
+        from="2026-08-01"
+        to="2026-08-31"
+        screens={screens}
+        locations={locations}
+        content={[{ id: "m1", name: "Poster" }]}
+        selectedContent="purged"
+      />,
+    );
+
+    const select = getByLabelText("Content") as HTMLSelectElement;
+    expect(select.selectedOptions[0].textContent).toBe("Content no longer available");
+    fireEvent.change(select, { target: { value: "" } });
+    expect(push).toHaveBeenCalledWith("/analytics?from=2026-08-01&to=2026-08-31");
+  });
 });

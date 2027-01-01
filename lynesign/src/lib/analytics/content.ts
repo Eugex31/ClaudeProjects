@@ -103,3 +103,30 @@ export async function getContentPerformance(
     return { rows, byDay };
   }, REPORT_TRANSACTION);
 }
+
+/**
+ * The content that can be picked to report on: what played in the range and
+ * place, by name, and the one already picked even if it did not play there.
+ */
+export async function getPlayedContent(
+  orgId: string,
+  { mediaAssetId: picked, ...range }: AnalyticsRange,
+): Promise<Array<{ id: string; name: string }>> {
+  return withOrgTransaction(orgId, async (tx) => {
+    const { joinSql, whereSql } = await playbackEventRawFilter(tx, orgId, range);
+    const played = await tx.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT e."mediaAssetId" AS id
+      FROM "PlaybackEvent" e
+      ${joinSql}
+      WHERE ${whereSql} AND e."mediaAssetId" IS NOT NULL
+    `;
+    const ids = played.map((row) => row.id);
+    if (picked) ids.push(picked);
+    if (!ids.length) return [];
+    return tx.mediaAsset.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    });
+  }, REPORT_TRANSACTION);
+}

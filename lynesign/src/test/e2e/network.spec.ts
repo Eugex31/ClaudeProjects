@@ -97,10 +97,12 @@ test("a network campaign is shown on a screen, counted, exported and deleted", a
   // --- The Owner sees it counted and exports it -----------------------------
   await owner.reload();
   await expect(row.getByRole("cell", { name: "1", exact: true })).toBeVisible();
+  await owner.getByLabel("Campaign").selectOption({ label: "Vote (Friends of Pat)" });
   const downloading = owner.waitForEvent("download");
   await owner.getByRole("button", { name: "Export plays" }).click();
   const csv = await readFile(await (await downloading).path(), "utf8");
-  expect(csv).toContain(`,Vote,Friends of Pat,${organization},Player Location,Player Screen,1,5`);
+  expect(csv).toContain(`,Vote,Friends of Pat,${organization},Player Location,Player Screen,1,0.1`);
+  expect(csv).toContain("Total,Vote,Friends of Pat,,,,1,0.1");
 
   // --- Switches it off, then deletes it -------------------------------------
   await owner.getByRole("button", { name: "Switch off Vote" }).click();

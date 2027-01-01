@@ -53,6 +53,7 @@ const list = vi.fn(async () => [
 ]);
 vi.mock("@/lib/platform/network", () => ({
   listCampaigns: () => list(),
+  listDeletedCampaignsShown: async () => [{ id: "n3", name: "Rally", advertiser: "County" }],
   listCustomers: async () => [
     { id: "o1", name: "Acme" },
     { id: "o2", name: "Bolt" },
@@ -108,6 +109,14 @@ describe("the network campaigns page", () => {
     expect(screen.getByRole("button", { name: "Add campaign" })).toBeDefined();
     const form = screen.getByRole("button", { name: "Export plays" }).closest("form")!;
     expect(form.getAttribute("action")).toBe("/api/admin/export/network");
+    const which = within(form).getByLabelText<HTMLSelectElement>("Campaign");
+    expect(which.name).toBe("campaign");
+    expect([...which.options].map((option) => [option.value, option.text])).toEqual([
+      ["", "All campaigns"],
+      ["n1", "Vote (Friends of Pat)"],
+      ["n2", "Fair (Friends of Pat)"],
+      ["n3", "Rally (County), deleted"],
+    ]);
   });
 });
 

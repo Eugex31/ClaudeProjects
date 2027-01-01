@@ -7,16 +7,19 @@ import {
   type Report,
 } from "@/lib/platform/exports";
 
-const REPORTS: Record<string, (from: string | null, to: string | null) => Promise<Report>> = {
+type Asked = (query: URLSearchParams) => Promise<Report>;
+
+const REPORTS: Record<string, Asked> = {
   devices: () => deviceReport(),
-  outages: outageReport,
-  sponsors: sponsorReport,
-  network: networkReport,
+  outages: (query) => outageReport(query.get("from"), query.get("to")),
+  sponsors: (query) => sponsorReport(query.get("from"), query.get("to")),
+  network: (query) => networkReport(query.get("from"), query.get("to"), query.get("campaign")),
 };
 
 /**
  * `GET /api/admin/export/{devices|outages|sponsors|network}?from&to` -- the team's CSV
- * reports. Each report checks who is asking before it reads anything.
+ * reports; `network` takes `campaign` too. Each report checks who is asking
+ * before it reads anything.
  */
 export async function GET(
   request: Request,
@@ -25,7 +28,6 @@ export async function GET(
   const { report } = await context.params;
   if (!Object.hasOwn(REPORTS, report)) return new Response("Not found", { status: 404 });
 
-  const query = new URL(request.url).searchParams;
-  const { filename, headers, rows } = await REPORTS[report](query.get("from"), query.get("to"));
+  const { filename, headers, rows } = await REPORTS[report](new URL(request.url).searchParams);
   return csvResponse(filename, headers, rows);
 }

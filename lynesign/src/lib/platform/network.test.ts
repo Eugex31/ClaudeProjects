@@ -12,6 +12,7 @@ import {
   deleteCampaign,
   listCampaigns,
   listCustomers,
+  listDeletedCampaignsShown,
   saveCampaign,
   setCampaignEnabled,
   startAdUpload,
@@ -317,5 +318,38 @@ describe("listCampaigns and listCustomers", () => {
     });
 
     expect(await listCustomers()).toEqual([{ id: org.id, name: org.name }]);
+  });
+});
+
+describe("listDeletedCampaignsShown", () => {
+  it("lists the deleted campaigns that have showings to report, and no others", async () => {
+    const live = await networkCampaign({ name: "Live" });
+    const shown = await networkCampaign({ name: "Shown", archivedAt: new Date() });
+    await networkCampaign({ name: "Never shown", archivedAt: new Date() });
+    for (const campaignId of [live.id, shown.id]) {
+      await prisma.networkPlay.create({
+        data: {
+          id: randomUUID(),
+          campaignId,
+          screenId: "screen",
+          customer: "Acme",
+          location: "Lobby",
+          screen: "Front",
+          day: new Date("2026-09-02"),
+          airedAt: new Date("2026-09-02T15:00:00Z"),
+          durationSeconds: 15,
+        },
+      });
+    }
+
+    expect(await listDeletedCampaignsShown()).toEqual([
+      { id: shown.id, name: "Shown", advertiser: "Friends of Pat" },
+    ]);
+  });
+
+  it("is not for Support", async () => {
+    platformRole = "SUPPORT";
+
+    await expect(listDeletedCampaignsShown()).rejects.toThrow("NOT_FOUND");
   });
 });

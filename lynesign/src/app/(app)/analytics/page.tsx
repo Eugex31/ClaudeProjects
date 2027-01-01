@@ -6,13 +6,14 @@ import { PlaysByDayChart } from "@/components/app/analytics/plays-by-day-chart";
 import { ContentPerformanceTable } from "@/components/app/analytics/content-performance-table";
 import { ProofOfPlayTable } from "@/components/app/analytics/proof-of-play-table";
 import { getPlaybackSummary } from "@/lib/analytics/summary";
-import { getContentPerformance } from "@/lib/analytics/content";
+import { getContentPerformance, getPlayedContent } from "@/lib/analytics/content";
 import {
   getCampaignProofOfPlay,
   getCanvasProofOfPlay,
   getScheduleProofOfPlay,
 } from "@/lib/analytics/proof-of-play";
 import { latestDay, reportRange } from "@/lib/analytics/range";
+import { playMinutes } from "@/lib/analytics/shape";
 import type { AnalyticsRange } from "@/lib/analytics/types";
 import { ExportLink } from "@/components/app/export-controls";
 
@@ -22,7 +23,7 @@ export const metadata = { title: "Analytics" };
  * Analytics (proof-of-play) for the active organization. `requireRole` gates on
  * `analytics.view` and scopes `ctx.db` and `ctx.organizationId`. The range comes
  * from `?from` / `?to` (see `reportRange`), with `?location` /
- * `?screen` as optional narrowings. The five report reads run together, then the
+ * `?screen` / `?content` as optional narrowings. The report reads run together, then the
  * summary tiles, the plays-by-day chart, and the content and proof-of-play
  * tables render from the results. When nothing played in the range only an
  * empty-state line shows. Only strings, numbers, and plain objects cross into
@@ -37,6 +38,7 @@ export default async function AnalyticsPage({
     to?: string | string[];
     location?: string | string[];
     screen?: string | string[];
+    content?: string | string[];
   }>;
 }) {
   const ctx = await requireRole("analytics.view");
@@ -50,6 +52,7 @@ export default async function AnalyticsPage({
   const toParam = one(params.to);
   const locationParam = one(params.location);
   const screenParam = one(params.screen);
+  const contentParam = one(params.content);
 
   const [screens, locations] = await Promise.all([
     ctx.db.screen.findMany({
@@ -77,9 +80,11 @@ export default async function AnalyticsPage({
     to,
     locationId: locationParam || undefined,
     screenId: screenParam || undefined,
+    mediaAssetId: contentParam || undefined,
   };
 
-  const [summary, content, campaigns, schedule, canvases] = await Promise.all([
+  const [playable, summary, content, campaigns, schedule, canvases] = await Promise.all([
+    getPlayedContent(ctx.organizationId, range),
     getPlaybackSummary(ctx.organizationId, range),
     getContentPerformance(ctx.organizationId, range),
     getCampaignProofOfPlay(ctx.organizationId, range),
@@ -90,6 +95,7 @@ export default async function AnalyticsPage({
   const exported = new URLSearchParams({ from: fromDay, to: toDay });
   if (locationParam) exported.set("location", locationParam);
   if (screenParam) exported.set("screen", screenParam);
+  if (contentParam) exported.set("content", contentParam);
 
   return (
     <div className="space-y-6">
@@ -104,16 +110,15 @@ export default async function AnalyticsPage({
         to={toDay}
         screens={screens}
         locations={locations}
+        content={playable}
         selectedLocation={locationParam}
         selectedScreen={screenParam}
+        selectedContent={contentParam}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile label="Media plays" value={summary.totalPlays} />
-        <StatTile
-          label="Media hours"
-          value={(summary.totalPlaySeconds / 3600).toFixed(1)}
-        />
+        <StatTile label="Media minutes" value={playMinutes(summary.totalPlaySeconds)} />
         <StatTile
           label="Screens reporting"
           value={`${summary.reportingScreens} of ${screens.length}`}
@@ -123,8 +128,9 @@ export default async function AnalyticsPage({
 
       {summary.totalPlays === 0 && canvases.length === 0 ? (
         <p className="text-sm text-body">
-          No playback reported for this range. Paired players report airings once
-          they are running.
+          {locationParam || screenParam || contentParam
+            ? "Nothing played for these filters in this range."
+            : "No playback reported for this range. Paired players report airings once they are running."}
         </p>
       ) : (
         <div className="space-y-8">

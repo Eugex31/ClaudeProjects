@@ -5,15 +5,16 @@ import type { TenantTransactionClient } from "@/lib/db/tenant";
 /**
  * The days and target every analytics read is scoped by. `from` and `to` are
  * calendar days, each given as its UTC midnight, `from` inclusive and `to`
- * exclusive. A play belongs to the day it was where its screen is. `locationId`
- * and `screenId` are independent optional narrowings; when both are set the
- * screen must sit in that location for a row to count.
+ * exclusive. A play belongs to the day it was where its screen is. `locationId`,
+ * `screenId` and `mediaAssetId` are independent optional narrowings; a row must
+ * meet every one that is set.
  */
 export type AnalyticsRange = {
   from: Date; // inclusive
   to: Date; // exclusive
   locationId?: string;
   screenId?: string;
+  mediaAssetId?: string;
 };
 
 /** A report over every play kept takes longer than a transaction's usual 5 seconds. */
@@ -83,6 +84,7 @@ export async function playbackEventRawFilter(
   ];
   if (range.screenId) conditions.push(Prisma.sql`e."screenId" = ${range.screenId}`);
   if (range.locationId) conditions.push(Prisma.sql`s."locationId" = ${range.locationId}`);
+  if (range.mediaAssetId) conditions.push(Prisma.sql`e."mediaAssetId" = ${range.mediaAssetId}`);
 
   return { joinSql, whereSql: Prisma.join(conditions, " AND "), localTime };
 }

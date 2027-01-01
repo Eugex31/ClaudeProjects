@@ -5,6 +5,7 @@
  */
 
 import { latestDay, reportRange } from "@/lib/analytics/range";
+import { minutesOf } from "@/lib/analytics/shape";
 import { requirePlatform } from "@/lib/auth/context";
 import { prisma } from "@/lib/db/root";
 import { realTimeZone } from "@/lib/devices/timing";
@@ -198,10 +199,14 @@ export async function sponsorReport(
   };
 }
 
-/** How often each network campaign was shown, by day and screen. */
+/**
+ * How often each network campaign was shown, by day and screen. Of one campaign,
+ * with a total line, when `campaignId` names it.
+ */
 export async function networkReport(
   fromParam: string | null,
   toParam: string | null,
+  campaignId?: string | null,
 ): Promise<Report> {
   await requirePlatform("network.manage");
   const { fromDay, toDay } = reportRange(fromParam, toParam, await latestDayAnywhere());
@@ -209,7 +214,10 @@ export async function networkReport(
   // is called or where it is now.
   const counts = await prisma.networkPlay.groupBy({
     by: ["campaignId", "day", "screenId", "customer", "location", "screen"],
-    where: { day: { gte: new Date(fromDay), lte: new Date(toDay) } },
+    where: {
+      day: { gte: new Date(fromDay), lte: new Date(toDay) },
+      ...(campaignId ? { campaignId } : {}),
+    },
     _count: { _all: true },
     _sum: { durationSeconds: true },
   });
@@ -227,13 +235,20 @@ export async function networkReport(
       count.location,
       count.screen,
       count._count._all,
-      count._sum.durationSeconds ?? 0,
+      minutesOf(count._sum.durationSeconds ?? 0),
     ])
     // By day, then as the row reads.
     .sort(
       (a, b) =>
         String(a[0]).localeCompare(String(b[0])) || a.join("\n").localeCompare(b.join("\n")),
     );
+  if (campaignId) {
+    const one = campaignById.get(campaignId);
+    const plays = counts.reduce((sum, count) => sum + count._count._all, 0);
+    const seconds = counts.reduce((sum, count) => sum + (count._sum.durationSeconds ?? 0), 0);
+    const [name, advertiser] = [one?.name ?? null, one?.advertiser ?? null];
+    rows.push(["Total", name, advertiser, null, null, null, plays, minutesOf(seconds)]);
+  }
 
   return {
     filename: `lynesign-network-plays-${fromDay}-to-${toDay}.csv`,
@@ -245,7 +260,7 @@ export async function networkReport(
       "Location",
       "Screen",
       "Plays",
-      "Seconds",
+      "Minutes",
     ],
     rows,
   };

@@ -2,7 +2,6 @@ import { render, fireEvent } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 
 import { ContentPerformanceTable } from "@/components/app/analytics/content-performance-table";
-import { playHours } from "@/lib/analytics/shape";
 
 const rows = [
   {
@@ -58,10 +57,20 @@ describe("ContentPerformanceTable", () => {
     expect(assetOrder(container)).toEqual(["Alpha", "Charlie", "Bravo"]);
   });
 
-  it("formats Play hours and shows a dash for a null kind", () => {
+  it("marks the sorted column with an arrow, not a word", () => {
     const { container } = render(<ContentPerformanceTable rows={rows} />);
+    const sorted = container.querySelector('th[aria-sort="descending"]')!;
 
-    expect(container.textContent ?? "").toContain(playHours(45000));
+    expect(sorted.textContent).toBe("Plays");
+    expect(sorted.querySelector("svg")).not.toBeNull();
+    expect(container.querySelectorAll("th svg")).toHaveLength(1);
+  });
+
+  it("shows minutes played and a dash for a null kind", () => {
+    const { container, getByText } = render(<ContentPerformanceTable rows={rows} />);
+
+    expect(getByText("Play minutes")).toBeTruthy();
+    expect(container.textContent ?? "").toContain("750.0");
 
     const bravoRow = Array.from(container.querySelectorAll("tbody tr")).find(
       (tr) => tr.textContent?.includes("Bravo"),

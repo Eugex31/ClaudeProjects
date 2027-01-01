@@ -54,7 +54,9 @@ export function secondsToHM(totalSeconds: number): string {
   return `${hours}:${mins.toString().padStart(2, "0")}`;
 }
 
-export function playHours(totalSeconds: number): string {
-  const hours = totalSeconds / 3600;
-  return hours.toFixed(1);
+/** Seconds as the minutes a report shows, to one decimal. */
+export const minutesOf = (seconds: number) => Math.round(seconds / 6) / 10;
+
+export function playMinutes(totalSeconds: number): string {
+  return minutesOf(totalSeconds).toFixed(1);
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 
 import type { ContentRow } from "@/lib/analytics/content";
-import { playHours } from "@/lib/analytics/shape";
+import { playMinutes } from "@/lib/analytics/shape";
 import { cn } from "@/lib/utils";
 
 type SortKey =
@@ -22,7 +23,7 @@ const COLUMNS: ReadonlyArray<{ key: SortKey; label: string; numeric: boolean }> 
   { key: "assetName", label: "Asset", numeric: false },
   { key: "kind", label: "Kind", numeric: false },
   { key: "plays", label: "Plays", numeric: true },
-  { key: "playSeconds", label: "Play hours", numeric: true },
+  { key: "playSeconds", label: "Play minutes", numeric: true },
   { key: "screensReached", label: "Screens", numeric: true },
   { key: "lastAiredAt", label: "Last aired", numeric: false },
 ];
@@ -84,6 +85,7 @@ export function ContentPerformanceTable({ rows }: { rows: ContentRow[] }) {
           <tr className="border-b border-hairline text-left text-body">
             {COLUMNS.map((col) => {
               const active = col.key === sortKey;
+              const Arrow = sortDir === "asc" ? ArrowUp : ArrowDown;
               return (
                 <th
                   key={col.key}
@@ -110,9 +112,7 @@ export function ContentPerformanceTable({ rows }: { rows: ContentRow[] }) {
                     )}
                   >
                     <span>{col.label}</span>
-                    <span aria-hidden className="text-[10px] opacity-60">
-                      {active ? (sortDir === "asc" ? "up" : "down") : ""}
-                    </span>
+                    {active ? <Arrow aria-hidden className="size-3 opacity-60" /> : null}
                   </button>
                 </th>
               );
@@ -129,7 +129,7 @@ export function ContentPerformanceTable({ rows }: { rows: ContentRow[] }) {
               <td className="px-4 py-2">{row.kind ?? "-"}</td>
               <td className="px-4 py-2 text-right tabular-nums">{row.plays}</td>
               <td className="px-4 py-2 text-right tabular-nums">
-                {playHours(row.playSeconds)}
+                {playMinutes(row.playSeconds)}
               </td>
               <td className="px-4 py-2 text-right tabular-nums">
                 {row.screensReached}

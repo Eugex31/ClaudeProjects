@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { zeroFillByDay, secondsToHM, playHours } from "./shape";
+import { zeroFillByDay, secondsToHM, playMinutes, minutesOf } from "./shape";
 
 describe("zeroFillByDay", () => {
   it("fills a 3-day range with data for day 2 only", () => {
@@ -120,16 +120,13 @@ describe("secondsToHM", () => {
   });
 });
 
-describe("playHours", () => {
-  it("returns '0.0' for 0 seconds", () => {
-    expect(playHours(0)).toBe("0.0");
-  });
-
-  it("returns '0.5' for 1800 seconds", () => {
-    expect(playHours(1800)).toBe("0.5");
-  });
-
-  it("returns '12.5' for 45000 seconds", () => {
-    expect(playHours(45000)).toBe("12.5");
+describe("playMinutes", () => {
+  it("writes seconds as minutes to one decimal", () => {
+    expect(playMinutes(0)).toBe("0.0");
+    expect(playMinutes(90)).toBe("1.5");
+    expect(playMinutes(45000)).toBe("750.0");
+    // Rounded as the exported file rounds, so the two never differ.
+    expect(playMinutes(21)).toBe(String(minutesOf(21)));
+    expect(playMinutes(9)).toBe("0.2");
   });
 });

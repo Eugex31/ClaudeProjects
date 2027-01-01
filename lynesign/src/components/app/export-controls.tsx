@@ -19,11 +19,14 @@ export function ExportForm({
   label,
   from,
   to,
+  children,
 }: {
   action: string;
   label: string;
   from: string;
   to: string;
+  /** More of the form's fields, after the dates. */
+  children?: React.ReactNode;
 }) {
   return (
     <form action={action} method="get" className="flex flex-wrap items-end gap-3">
@@ -35,6 +38,7 @@ export function ExportForm({
         To
         <Input type="date" name="to" defaultValue={to} required />
       </label>
+      {children}
       <Button type="submit" variant="outline">
         {label}
       </Button>

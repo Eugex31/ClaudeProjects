@@ -80,6 +80,19 @@ export async function listCampaigns(): Promise<CampaignRow[]> {
   return campaigns.map((campaign) => ({ ...campaign, shown: shown.get(campaign.id) ?? 0 }));
 }
 
+/** The deleted campaigns whose showings are still kept, for their report. */
+export async function listDeletedCampaignsShown(): Promise<
+  { id: string; name: string; advertiser: string }[]
+> {
+  await requirePlatform("network.manage");
+  const shown = await prisma.networkPlay.groupBy({ by: ["campaignId"] });
+  return prisma.networkCampaign.findMany({
+    where: { archivedAt: { not: null }, id: { in: shown.map((play) => play.campaignId) } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, name: true, advertiser: true },
+  });
+}
+
 /** The customers a campaign can be for. */
 export async function listCustomers(): Promise<{ id: string; name: string }[]> {
   await requirePlatform("network.manage");

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 import { prisma } from "@/lib/db/root";
@@ -10,9 +11,11 @@ import { resetDb, seedPlans } from "../helpers/db";
  *   asset, a playlist, and eight PlaybackEvent rows across three distinct UTC
  *   days with known totals (day -3: 2 plays / 30s, day -2: 3 plays / 45s,
  *   day -1: 3 plays / 60s, so 8 plays / 135s) -> open /analytics -> the summary
- *   tiles read 8 media plays and (135 / 3600) media hours -> the content table
+ *   tiles read 8 media plays and (135 / 60) media minutes -> the content table
  *   lists the seeded asset -> the plays-by-day chart draws at least one bar
- *   -> move the From date past the oldest day and the total drops to 6.
+ *   -> move the From date past the oldest day and the total drops to 6 ->
+ *   with a second asset played once, pick the first asset under Content: the
+ *   total is its 6 again, and the export holds only it, with a total line.
  *
  * The rows are written straight through `@/lib/db/root`: a brand-new org has no
  * player reporting into it and the ingest route is unit-tested elsewhere. The
@@ -134,7 +137,7 @@ test("register, then read the analytics summary and narrow the date range", asyn
     page.locator('[data-slot="card"]').filter({ hasText: label });
 
   await expect(tile("Media plays")).toContainText("8");
-  await expect(tile("Media hours")).toContainText((135 / 3600).toFixed(1));
+  await expect(tile("Media minutes")).toContainText((135 / 60).toFixed(1));
 
   // --- The content table lists the seeded asset ---------------------
   await expect(page.getByRole("cell", { name: ASSET_NAME })).toBeVisible();
@@ -149,6 +152,41 @@ test("register, then read the analytics summary and narrow the date range", asyn
   await fromInput.blur();
 
   await expect(tile("Media plays")).toContainText("6");
+
+  // --- Pick one piece of content, and export it ------------------
+  const other = await prisma.mediaAsset.create({
+    data: { organizationId: orgId, kind: "IMAGE", status: "READY", name: "Other Asset" },
+  });
+  await prisma.playbackEvent.create({
+    data: {
+      id: "other-1",
+      organizationId: orgId,
+      screenId: screen.id,
+      mediaAssetId: other.id,
+      playlistId: playlist.id,
+      source: "playlist",
+      airedAt: day1,
+      durationSeconds: 60,
+    },
+  });
+  await page.reload();
+  await expect(tile("Media plays")).toContainText("7");
+  await page.getByLabel("Content").selectOption({ label: ASSET_NAME });
+  await expect(tile("Media plays")).toContainText("6");
+  await expect(page.getByRole("cell", { name: "Other Asset" })).toHaveCount(0);
+
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Export" }).click();
+  const csv = await readFile(await (await downloading).path(), "utf8");
+  expect(csv).toContain(`Total,,,${ASSET_NAME},,6,1.8`);
+  expect(csv).not.toContain("Other Asset");
+
+  // Content that is gone says so, and can be cleared.
+  await page.goto("/analytics?content=gone");
+  await expect(page.getByText("Nothing played for these filters in this range.")).toBeVisible();
+  await page.getByLabel("Content").selectOption({ label: "All content" });
+  // The visit above is to the usual 30 days, which hold all nine plays.
+  await expect(tile("Media plays")).toContainText("9");
 
   // --- The dashboard shows what played today, and where ----------
   await prisma.playbackEvent.createMany({

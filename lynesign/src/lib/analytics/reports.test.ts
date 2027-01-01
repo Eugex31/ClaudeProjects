@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { resetDb, seedPlans } from "@/test/helpers/db";
 import { getPlaybackSummary } from "@/lib/analytics/summary";
-import { getContentPerformance } from "@/lib/analytics/content";
+import { getContentPerformance, getPlayedContent } from "@/lib/analytics/content";
 import {
   getCampaignProofOfPlay,
   getCanvasProofOfPlay,
@@ -581,5 +581,37 @@ describe("a long history", () => {
     });
 
     expect(summary.totalPlaySeconds).toBe(2_160_000_000);
+  });
+});
+
+describe("one piece of content", () => {
+  const only = () => ({ from: FROM, to: TO, mediaAssetId: m1Id });
+
+  it("narrows the totals, the days and the proof of play to it", async () => {
+    expect(await getPlaybackSummary(orgId, only())).toEqual({
+      totalPlays: 6,
+      totalPlaySeconds: 140,
+      reportingScreens: 3,
+      distinctAssets: 1,
+    });
+    const content = await getContentPerformance(orgId, only());
+    expect(content.rows.map((row) => row.assetName)).toEqual(["Alpha Image"]);
+    expect(content.byDay.map((day) => day.plays)).toEqual([2, 1, 0, 2, 1]);
+    const campaigns = await getCampaignProofOfPlay(orgId, only());
+    expect(campaigns.map((row) => [row.name, row.airings])).toEqual([
+      ["Autumn Push", 4],
+      ["Borealis Ad", 1],
+    ]);
+  });
+
+  it("offers what played in the dates and place chosen, by name", async () => {
+    const named = async (range: Parameters<typeof getPlayedContent>[1]) =>
+      (await getPlayedContent(orgId, range)).map((item) => item.name);
+
+    expect(await named({ from: FROM, to: TO })).toEqual(["Alpha Image", "Beta Video"]);
+    const third = { from: new Date("2026-09-03T00:00:00Z"), to: new Date("2026-09-04T00:00:00Z") };
+    expect(await named(third)).toEqual(["Beta Video"]);
+    // The one already chosen stays offered, so the control can show it.
+    expect(await named({ ...third, mediaAssetId: m1Id })).toEqual(["Alpha Image", "Beta Video"]);
   });
 });

@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
+import { cn } from "@/lib/utils";
+
 export interface AnalyticsFiltersProps {
   from: string;
   to: string;
@@ -12,8 +14,10 @@ export interface AnalyticsFiltersProps {
     location: { id: string; name: string };
   }>;
   locations: Array<{ id: string; name: string }>;
+  content?: Array<{ id: string; name: string }>;
   selectedLocation?: string;
   selectedScreen?: string;
+  selectedContent?: string;
 }
 
 const CONTROL_CLASS =
@@ -24,13 +28,14 @@ type FilterValues = {
   to: string;
   location: string;
   screen: string;
+  content: string;
 };
 
 /**
- * Filter bar for the analytics page. Two date inputs bound the range and two
- * selects narrow it to a location or a single screen, the screen options
- * grouped into one `<optgroup>` per location. Any change rebuilds the query
- * string from the current four values, changing only the control that moved,
+ * Filter bar for the analytics page. Two date inputs bound the range and three
+ * selects narrow it to a location, a single screen or one piece of content, the
+ * screen options grouped into one `<optgroup>` per location. Any change rebuilds
+ * the query string from the current five values, changing only the control that moved,
  * drops the empty ones, and navigates to `/analytics?<qs>` so the server
  * component reloads the reports.
  */
@@ -39,8 +44,10 @@ export function AnalyticsFilters({
   to,
   screens,
   locations,
+  content = [],
   selectedLocation,
   selectedScreen,
+  selectedContent,
 }: AnalyticsFiltersProps) {
   const router = useRouter();
 
@@ -49,12 +56,13 @@ export function AnalyticsFilters({
     to,
     location: selectedLocation ?? "",
     screen: selectedScreen ?? "",
+    content: selectedContent ?? "",
   };
 
   const pushWith = (patch: Partial<FilterValues>) => {
     const next = { ...current, ...patch };
     const qs = new URLSearchParams();
-    for (const key of ["from", "to", "location", "screen"] as const) {
+    for (const key of ["from", "to", "location", "screen", "content"] as const) {
       if (next[key]) qs.set(key, next[key]);
     }
     router.push(`/analytics?${qs.toString()}`);
@@ -137,6 +145,28 @@ export function AnalyticsFilters({
                 </option>
               ))}
             </optgroup>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="analytics-filter-content" className="text-sm text-body">
+          Content
+        </label>
+        <select
+          id="analytics-filter-content"
+          value={selectedContent ?? ""}
+          onChange={(event) => pushWith({ content: event.target.value })}
+          className={cn(CONTROL_CLASS, "max-w-64")}
+        >
+          <option value="">All content</option>
+          {selectedContent && !content.some((item) => item.id === selectedContent) ? (
+            <option value={selectedContent}>Content no longer available</option>
+          ) : null}
+          {content.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
           ))}
         </select>
       </div>

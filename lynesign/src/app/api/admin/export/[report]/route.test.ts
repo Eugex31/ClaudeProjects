@@ -187,7 +187,39 @@ describe("the network plays export", () => {
     const response = await get("network", "?from=2026-09-01&to=2026-09-02");
 
     expect(await rows(response)).toEqual([
-      `2026-09-02,Vote,Friends of Pat,${org.name},Lobby,Front,2,30`,
+      `2026-09-02,Vote,Friends of Pat,${org.name},Lobby,Front,2,0.5`,
+    ]);
+  });
+
+  it("downloads one campaign, with its total", async () => {
+    platformRole = "MANAGER";
+    const { org, screen } = await place();
+    const vote = await networkCampaign({ name: "Vote", advertiser: "Friends of Pat" });
+    const fair = await networkCampaign({ name: "Fair", advertiser: "County" });
+    await prisma.networkPlay.createMany({
+      data: [
+        { id: "p1", campaignId: vote.id, day: "2026-09-01" },
+        { id: "p2", campaignId: vote.id, day: "2026-09-02" },
+        { id: "p3", campaignId: fair.id, day: "2026-09-02" },
+      ].map(({ id, campaignId, day }) => ({
+        id,
+        campaignId,
+        screenId: screen.id,
+        customer: org.name,
+        location: "Lobby",
+        screen: "Front",
+        day: new Date(day),
+        airedAt: new Date(`${day}T15:00:00Z`),
+        durationSeconds: 90,
+      })),
+    });
+
+    const response = await get("network", `?from=2026-09-01&to=2026-09-02&campaign=${vote.id}`);
+
+    expect(await rows(response)).toEqual([
+      `2026-09-01,Vote,Friends of Pat,${org.name},Lobby,Front,1,1.5`,
+      `2026-09-02,Vote,Friends of Pat,${org.name},Lobby,Front,1,1.5`,
+      "Total,Vote,Friends of Pat,,,,2,3",
     ]);
   });
 

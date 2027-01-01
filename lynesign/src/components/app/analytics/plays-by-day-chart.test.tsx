@@ -53,4 +53,18 @@ describe("PlaysByDayChart", () => {
     expect(getByText("No plays in this range.")).toBeTruthy();
     expect(container.querySelectorAll("rect")).toHaveLength(0);
   });
+
+  it("writes the first, middle and last dates outside the stretched drawing", () => {
+    const { container, getByText } = render(
+      <PlaysByDayChart
+        byDay={["01", "02", "03", "04", "05"].map((d) => ({ date: `2026-08-${d}`, plays: 1 }))}
+      />,
+    );
+
+    // The drawing is stretched to the page's width, which would stretch any text in it.
+    expect(container.querySelector("svg text")).toBeNull();
+    for (const date of ["2026-08-01", "2026-08-03", "2026-08-05"]) {
+      expect(getByText(date)).toBeTruthy();
+    }
+  });
 });
