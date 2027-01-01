@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import AdminDashboardPage from "@/app/admin/dashboard/page";
 
+const attention = vi.fn(async (): Promise<unknown[]> => []);
+vi.mock("@/lib/platform/attention", () => ({ needsAttention: () => attention() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/platform/fleet-dashboard", () => ({
   fleetDashboard: async () => ({
@@ -64,5 +66,37 @@ describe("the admin dashboard's exports", () => {
       ["d1", "LS-001"],
     ]);
     expect(screen.getByRole("checkbox", { name: "Minutes down" })).toBeDefined();
+  });
+});
+
+describe("what needs attention on the admin dashboard", () => {
+  it("lists each problem with its Pi and what to do", async () => {
+    attention.mockResolvedValueOnce([
+      {
+        deviceId: "d1",
+        name: "LS-001",
+        customer: "Acme",
+        location: "Lobby",
+        problem: "Power supply too weak",
+        fix: "Replace the power adapter",
+      },
+    ]);
+
+    render(await AdminDashboardPage());
+
+    const row = screen.getByText("Power supply too weak").closest("tr")!;
+    expect(row.textContent).toContain("Acme");
+    expect(row.textContent).toContain("Replace the power adapter");
+    expect(screen.getByRole("link", { name: "LS-001" }).getAttribute("href")).toBe(
+      "/admin/devices/d1",
+    );
+    expect(screen.getByRole("heading", { name: "Needs attention (1)" })).toBeDefined();
+  });
+
+  it("says when there is nothing", async () => {
+    render(await AdminDashboardPage());
+
+    expect(screen.getByRole("heading", { name: "Needs attention" })).toBeDefined();
+    expect(screen.getByText("Nothing needs attention.")).toBeDefined();
   });
 });

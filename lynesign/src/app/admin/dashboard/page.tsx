@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatDistance, formatDistanceToNow } from "date-fns";
 
 import { reportRange } from "@/lib/analytics/range";
+import { needsAttention } from "@/lib/platform/attention";
 import { OUTAGE_COLUMNS, PI_COLUMNS, PI_STATUSES } from "@/lib/platform/export-columns";
 import { exportChoices, latestDayAnywhere } from "@/lib/platform/exports";
 import { fleetDashboard } from "@/lib/platform/fleet-dashboard";
@@ -31,11 +32,12 @@ const PiLink = ({ id, name }: { id: string; name: string }) => (
   </Link>
 );
 
-/** The state of the fleet at a glance: what is down and what was. */
+/** The state of the fleet at a glance: what to fix, what is down and what was. */
 export default async function AdminDashboardPage() {
   const { online, offline, down, inStock, downNow, outages } = await fleetDashboard();
   const { fromDay, toDay } = reportRange(null, null, await latestDayAnywhere());
   const { organizations, pis } = await exportChoices();
+  const attention = await needsAttention();
   const organization = (
     <ExportChoice
       label="Organization"
@@ -69,6 +71,40 @@ export default async function AdminDashboardPage() {
         <StatTile label="Down" value={down} tone={down > 0 ? "danger" : "default"} />
         <StatTile label="In stock" value={inStock} />
       </div>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-lg font-semibold text-ink">
+          {attention.length === 0 ? "Needs attention" : `Needs attention (${attention.length})`}
+        </h2>
+        {attention.length === 0 ? (
+          <p className="text-sm text-body">Nothing needs attention.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Problem</TableHead>
+                <TableHead>Pi</TableHead>
+                <TableHead>Organization</TableHead>
+                <TableHead>Location</TableHead>
+                <TableHead>What to do</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {attention.map((row) => (
+                <TableRow key={`${row.deviceId} ${row.problem}`}>
+                  <TableCell className="font-medium text-ink">{row.problem}</TableCell>
+                  <TableCell>
+                    <PiLink id={row.deviceId} name={row.name} />
+                  </TableCell>
+                  <TableCell>{row.customer ?? "In stock"}</TableCell>
+                  <TableCell>{row.location}</TableCell>
+                  <TableCell>{row.fix}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
 
       <section className="space-y-3">
         <h2 className="font-display text-lg font-semibold text-ink">Down now</h2>

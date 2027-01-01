@@ -22,6 +22,14 @@ export type Watched = {
   hours: ScreenHours | null;
 };
 
+/** Whether the hours were open at every minute of the `ms` up to now. */
+export function openThroughout(hours: ScreenHours, now: Date, ms: number): boolean {
+  for (let back = 0; back <= ms; back += MINUTE_MS) {
+    if (!isOpen(hours.week, hours.timeZone, new Date(now.getTime() - back))) return false;
+  }
+  return true;
+}
+
 /**
  * Whether the Pi has been silent for `ms`, all of it within its hours. Silence
  * before `since` does not count.
@@ -35,9 +43,5 @@ export function isDown(
   if (!lastSeenAt) return false;
   const from = Math.max(lastSeenAt.getTime(), since?.getTime() ?? 0);
   if (now.getTime() - from < ms) return false;
-  if (!hours) return true;
-  for (let back = 0; back <= ms; back += MINUTE_MS) {
-    if (!isOpen(hours.week, hours.timeZone, new Date(now.getTime() - back))) return false;
-  }
-  return true;
+  return !hours || openThroughout(hours, now, ms);
 }
