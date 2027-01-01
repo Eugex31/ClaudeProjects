@@ -347,9 +347,10 @@ Three periodic jobs in `src/worker/`, all running unscoped through the root clie
 
 - **`processMediaAsset`** (every 20s) drains a batch of `MediaProcessingJob`. Per video:
   presigned GET, `ffprobe` for `durationSeconds` and dimensions, `ffmpeg` + `sharp` for a
-  480px webp poster under the thumbnail key. The toolchain is optional: a missing `ffprobe`
-  / `ffmpeg` (`ENOENT`) parks the job `DONE` with no duration and no thumbnail, and the card
-  falls back to a glyph. A real error bumps `attempts` and retries up to five times, then
+  480px webp poster under the thumbnail key and a 3 second, 320px, silent MP4 under the
+  preview key, which is what the dashboard plays. Without the toolchain
+  (`ENOENT`) the jobs stay `PENDING` until a worker has it, and a card falls back to a glyph.
+  FFmpeg reads an upload only as an MP4 or WebM file. A real error bumps `attempts` and retries up to five times, then
   parks the job `FAILED`.
 - **`sweepStuckUploads`** (every 5m): a row left `UPLOADING` for more than an hour is
   abandoned, so its object prefix is deleted and the row flipped to `FAILED`, with one

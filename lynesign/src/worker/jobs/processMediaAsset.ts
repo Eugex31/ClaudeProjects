@@ -1,16 +1,27 @@
 import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import sharp from "sharp";
 
 import { prisma } from "@/lib/db/root";
 import { logger } from "@/lib/logging";
-import { storage, assetThumbKey } from "@/lib/storage";
+import { storage, assetPreviewKey, assetThumbKey } from "@/lib/storage";
 
 const BATCH_SIZE = 10;
 const MAX_ATTEMPTS = 5;
 const DOWNLOAD_TTL_SECONDS = 900;
 const THUMB_SIZE = 480;
+// The preview clip is kept as small as still reads as the video.
+const PREVIEW_SECONDS = 3;
+const PREVIEW_SIZE = 320;
+const PREVIEW_FRAMES_PER_SECOND = 8;
+const PREVIEW_QUALITY = 32; // x264 CRF: higher is smaller
 const COMMAND_TIMEOUT_MS = 120_000;
+// The containers behind the video types an upload may be. Anything else, a
+// playlist or a manifest named .mp4 say, could send FFmpeg to fetch any address.
+const INPUT_FORMATS = ["-format_whitelist", "mov,matroska"];
 
 type SpawnResult =
   | { toolMissing: true }
@@ -91,6 +102,7 @@ async function probe(url: string): Promise<Probe | null> {
     "json",
     "-show_format",
     "-show_streams",
+    ...INPUT_FORMATS,
     url,
   ]);
   if (res.toolMissing) return null;
@@ -116,10 +128,11 @@ async function probe(url: string): Promise<Probe | null> {
 }
 
 /** Grabs a single frame with `ffmpeg` as a PNG buffer. Throws on a non-zero exit. */
-async function poster(url: string): Promise<Buffer | null> {
+async function poster(url: string, startSeconds: number): Promise<Buffer | null> {
   const res = await runCommand("ffmpeg", [
     "-ss",
-    "1",
+    String(startSeconds),
+    ...INPUT_FORMATS,
     "-i",
     url,
     "-frames:v",
@@ -138,16 +151,61 @@ async function poster(url: string): Promise<Buffer | null> {
 }
 
 /**
+ * Cuts a small silent MP4 out of the video. It goes through a file, since an MP4
+ * can not be written to a pipe. Throws on a non-zero exit.
+ */
+async function preview(url: string, startSeconds: number): Promise<Buffer | null> {
+  const dir = await mkdtemp(join(tmpdir(), "lynesign-preview-"));
+  const file = join(dir, "preview.mp4");
+  const size = `w=${PREVIEW_SIZE}:h=${PREVIEW_SIZE}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
+  try {
+    const res = await runCommand("ffmpeg", [
+      "-ss",
+      String(startSeconds),
+      "-t",
+      String(PREVIEW_SECONDS),
+      ...INPUT_FORMATS,
+      "-i",
+      url,
+      "-an",
+      "-vf",
+      `fps=${PREVIEW_FRAMES_PER_SECOND},scale=${size}`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "slow",
+      "-crf",
+      String(PREVIEW_QUALITY),
+      "-pix_fmt",
+      "yuv420p",
+      "-map_metadata",
+      "-1",
+      "-movflags",
+      "+faststart",
+      "-y",
+      file,
+    ]);
+    if (res.toolMissing) return null;
+    if (res.code !== 0) {
+      throw new Error(`ffmpeg preview failed with code ${res.code}: ${res.stderr.trim()}`);
+    }
+    return await readFile(file);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
  * Drains a batch of the global `MediaProcessingJob` queue.
  *
  * Each job carries one VIDEO `MediaAsset`. The asset gets a presigned GET URL,
  * `ffprobe` fills in `durationSeconds` (and `width`/`height` when still unset),
  * and `ffmpeg` plus `sharp` produce a 480px webp poster stored under the asset's
- * thumbnail key. A job whose asset is gone or archived is marked `DONE` and
- * skipped. When the media toolchain is not installed (`ENOENT`) the job is still
- * marked `DONE` with no duration and no thumbnail; the card falls back to a
- * glyph. Any real error bumps `attempts` and keeps the job retryable until it
- * has failed five times, then it is parked `FAILED`.
+ * thumbnail key, then `ffmpeg` a short preview clip under its preview key. A job
+ * whose asset is gone or archived is marked `DONE` and skipped. When the media
+ * toolchain is not installed (`ENOENT`) the batch stops and the jobs stay
+ * `PENDING`. Any real error bumps `attempts` and keeps the job retryable until
+ * it has failed five times, then it is parked `FAILED`.
  */
 export async function processMediaAsset(): Promise<{ done: number; failed: number }> {
   const jobs = await prisma.mediaProcessingJob.findMany({
@@ -177,14 +235,10 @@ export async function processMediaAsset(): Promise<{ done: number; failed: numbe
       const meta = await probe(url);
 
       if (meta === null) {
-        // ffprobe is not installed, so ffmpeg is not either. Leave the asset
-        // untouched (the card falls back to a glyph) and park the job DONE.
-        await prisma.mediaProcessingJob.update({
-          where: { id: job.id },
-          data: { status: "DONE" },
-        });
-        done += 1;
-        continue;
+        // ffprobe is not installed, so ffmpeg is not either. The jobs wait for
+        // a worker that has them; until then a card shows a glyph.
+        logger.warn("FFmpeg is not installed: videos are waiting to be processed");
+        break;
       }
 
       // Persist the probe fields before the poster step. If `ffmpeg` then throws,
@@ -199,7 +253,10 @@ export async function processMediaAsset(): Promise<{ done: number; failed: numbe
         await prisma.mediaAsset.update({ where: { id: asset.id }, data: probeData });
       }
 
-      const png = await poster(url);
+      // A second in skips the black first frame many videos open on.
+      const start = (meta.durationSeconds ?? 0) > PREVIEW_SECONDS ? 1 : 0;
+
+      const png = await poster(url, start);
       if (png) {
         const thumb = await sharp(png)
           .resize(THUMB_SIZE, THUMB_SIZE, { fit: "inside" })
@@ -211,6 +268,13 @@ export async function processMediaAsset(): Promise<{ done: number; failed: numbe
           where: { id: asset.id },
           data: { thumbnailKey: thumbKey },
         });
+      }
+
+      const clip = await preview(url, start);
+      if (clip) {
+        const previewKey = assetPreviewKey(asset.organizationId, asset.id);
+        await storage.putObject(previewKey, clip, "video/mp4");
+        await prisma.mediaAsset.update({ where: { id: asset.id }, data: { previewKey } });
       }
 
       await prisma.mediaProcessingJob.update({

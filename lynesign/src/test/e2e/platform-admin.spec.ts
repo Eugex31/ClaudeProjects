@@ -119,6 +119,7 @@ test("suspend, reactivate, free and open a customer's account", async ({
 
   // --- The customer sees who was there ----------------------------------------
   await customer.goto("/dashboard");
+  await customer.getByRole("link", { name: "Activity" }).click();
   await expect(customer.getByText("support.open Organization by LyneSign support")).toBeVisible();
   await expect(customer.getByText("support.leave Organization by LyneSign support")).toBeVisible();
 });

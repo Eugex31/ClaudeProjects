@@ -714,6 +714,23 @@ describe("restoreAsset", () => {
     expect(row?.archivedAt).toBeNull();
   });
 
+  it("queues a preview for a video restored without one", async () => {
+    const { org } = await bind("restore-video");
+    const { asset } = await seedReadyImage(org.id, { archived: true });
+    await prisma.mediaAsset.update({ where: { id: asset.id }, data: { kind: "VIDEO" } });
+    await prisma.mediaProcessingJob.create({
+      data: { mediaAssetId: asset.id, status: "DONE", attempts: 3 },
+    });
+    const { restoreAsset } = await import("@/app/(app)/media/actions");
+
+    await restoreAsset(asset.id);
+
+    const job = await prisma.mediaProcessingJob.findUnique({
+      where: { mediaAssetId: asset.id },
+    });
+    expect(job).toMatchObject({ status: "PENDING", attempts: 0 });
+  });
+
   it("refuses to restore when the stored object is gone", async () => {
     const { org } = await bind("restore-gone");
     const { asset } = await seedReadyImage(org.id, { archived: true, withObject: false });

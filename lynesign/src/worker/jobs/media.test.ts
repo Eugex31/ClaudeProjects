@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { writeFileSync } from "node:fs";
+import sharp from "sharp";
 
 import { prisma } from "@/lib/db/root";
 
@@ -22,13 +24,40 @@ vi.mock("@/lib/storage", async (importOriginal) => {
 // `spawn` is faked. "enoent" models a machine with no ffprobe/ffmpeg: the child
 // emits an `error` event carrying ENOENT. "timeout" models Node killing a hung
 // child on the spawn timeout: a `close` with signal SIGKILL and no exit code.
-let spawnBehavior: "enoent" | "timeout" = "enoent";
+// "ok" models working tools: ffprobe prints `probeSeconds`, the poster call prints
+// a picture, and any other ffmpeg call writes its output file.
+let spawnBehavior: "enoent" | "timeout" | "ok" = "enoent";
+let probeSeconds = 15;
+let pngBytes: Buffer = Buffer.alloc(0);
+const spawned: Array<{ command: string; args: string[] }> = [];
 vi.mock("node:child_process", () => ({
-  spawn: vi.fn(() => {
+  spawn: vi.fn((command: string, args: string[]) => {
+    spawned.push({ command, args });
+    let onData: (chunk: Buffer) => void = () => {};
     const child = {
-      stdout: { on: () => {} },
+      stdout: {
+        on: (_event: string, cb: (chunk: Buffer) => void) => {
+          onData = cb;
+        },
+      },
       stderr: { on: () => {} },
       on: (event: string, cb: (...args: unknown[]) => void) => {
+        if (spawnBehavior === "ok" && event === "close") {
+          queueMicrotask(() => {
+            if (command === "ffprobe") {
+              const probed = {
+                format: { duration: String(probeSeconds) },
+                streams: [{ codec_type: "video", width: 1920, height: 1080 }],
+              };
+              onData(Buffer.from(JSON.stringify(probed)));
+            } else if (args.includes("image2pipe")) {
+              onData(pngBytes);
+            } else {
+              writeFileSync(args[args.length - 1], "clip");
+            }
+            cb(0, null);
+          });
+        }
         if (spawnBehavior === "enoent" && event === "error") {
           queueMicrotask(() => cb({ code: "ENOENT" }));
         }
@@ -52,9 +81,16 @@ async function makeOrg(prefix: string) {
   return { org, user };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   spawnBehavior = "enoent";
+  probeSeconds = 15;
+  spawned.length = 0;
+  pngBytes = await sharp({
+    create: { width: 16, height: 9, channels: 3, background: "#1B2A45" },
+  })
+    .png()
+    .toBuffer();
 });
 
 describe("sweepStuckUploads", () => {
@@ -190,7 +226,7 @@ describe("purgeArchivedMedia", () => {
 });
 
 describe("processMediaAsset", () => {
-  it("marks a job DONE without throwing when ffprobe is absent", async () => {
+  it("leaves the job waiting while ffprobe is absent", async () => {
     const { org } = await makeOrg("proc");
     const asset = await prisma.mediaAsset.create({
       data: {
@@ -209,7 +245,7 @@ describe("processMediaAsset", () => {
 
     expect(res.failed).toBe(0);
     const updatedJob = await prisma.mediaProcessingJob.findUnique({ where: { id: job.id } });
-    expect(updatedJob?.status).toBe("DONE");
+    expect(updatedJob?.status).toBe("PENDING");
     expect(updatedJob?.attempts).toBe(0);
     const updatedAsset = await prisma.mediaAsset.findUnique({ where: { id: asset.id } });
     expect(updatedAsset?.durationSeconds).toBeNull();
@@ -242,5 +278,79 @@ describe("processMediaAsset", () => {
     expect(updatedJob?.lastError).toMatch(/timed out/i);
     const updatedAsset = await prisma.mediaAsset.findUnique({ where: { id: asset.id } });
     expect(updatedAsset?.durationSeconds).toBeNull();
+  });
+});
+
+describe("processMediaAsset with working tools", () => {
+  beforeEach(async () => {
+    await prisma.mediaProcessingJob.deleteMany();
+  });
+
+  async function queueVideo(prefix: string) {
+    const { org } = await makeOrg(prefix);
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        organizationId: org.id,
+        kind: "VIDEO",
+        status: "READY",
+        name: "clip",
+        mimeType: "video/mp4",
+        storageKey: `org/${org.id}/pending/original.mp4`,
+      },
+    });
+    await prisma.mediaProcessingJob.create({ data: { mediaAssetId: asset.id } });
+    return { org, asset };
+  }
+
+  const clipCall = () =>
+    spawned.find((call) => call.command === "ffmpeg" && !call.args.includes("image2pipe"));
+  const after = (args: string[] | undefined, flag: string) => args?.[args.indexOf(flag) + 1];
+
+  it("stores a small silent preview clip beside the poster", async () => {
+    spawnBehavior = "ok";
+    const { org, asset } = await queueVideo("preview");
+
+    const { processMediaAsset } = await import("@/worker/jobs/processMediaAsset");
+    await processMediaAsset();
+
+    const key = `org/${org.id}/${asset.id}/preview.mp4`;
+    const updated = await prisma.mediaAsset.findUnique({ where: { id: asset.id } });
+    expect(updated?.previewKey).toBe(key);
+    expect(updated?.thumbnailKey).toBe(`org/${org.id}/${asset.id}/thumb.webp`);
+    expect(storageMock.putObject).toHaveBeenCalledWith(key, expect.any(Buffer), "video/mp4");
+
+    const args = clipCall()?.args;
+    expect(args).toContain("-an");
+    expect(after(args, "-t")).toBe("3");
+    expect(after(args, "-ss")).toBe("1");
+    expect(after(args, "-vf")).toContain("320");
+    expect(after(args, "-vf")).toContain("fps=8");
+  });
+
+  it("reads an upload only as a video file, never as a list of other addresses", async () => {
+    spawnBehavior = "ok";
+    await queueVideo("formats");
+
+    const { processMediaAsset } = await import("@/worker/jobs/processMediaAsset");
+    await processMediaAsset();
+
+    expect(spawned.length).toBeGreaterThanOrEqual(3);
+    for (const { args } of spawned) {
+      expect(after(args, "-format_whitelist")).toBe("mov,matroska");
+      const input = args.findIndex((arg) => arg.startsWith("https://"));
+      expect(args.indexOf("-format_whitelist")).toBeLessThan(input);
+    }
+  });
+
+  it("starts at the beginning of a video too short to skip into", async () => {
+    spawnBehavior = "ok";
+    probeSeconds = 1;
+    await queueVideo("short");
+
+    const { processMediaAsset } = await import("@/worker/jobs/processMediaAsset");
+    await processMediaAsset();
+
+    const ffmpeg = spawned.filter((call) => call.command === "ffmpeg");
+    expect(ffmpeg.map((call) => after(call.args, "-ss"))).toEqual(["0", "0"]);
   });
 });

@@ -2,7 +2,6 @@ import { formatDistanceToNow } from "date-fns";
 import { Activity } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
-import { Heading } from "@/components/app/heading";
 import { EmptyState } from "@/components/app/empty-state";
 import type { RecentActivityItem } from "@/lib/dashboard";
 
@@ -14,7 +13,6 @@ import type { RecentActivityItem } from "@/lib/dashboard";
 export function RecentActivity({ items }: { items: RecentActivityItem[] }) {
   return (
     <Card className="gap-4 px-5">
-      <Heading as="h2" lead="Recent" accent="activity" />
       {items.length === 0 ? (
         <EmptyState
           className="px-4 py-8"

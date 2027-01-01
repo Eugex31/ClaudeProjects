@@ -13,15 +13,13 @@ export { isScreenOnline };
  * Aggregated landing-page data for one organization. Every org-scoped read runs
  * inside a single `withOrgTransaction`, so one dashboard load checks out one
  * pooled connection rather than one per query. `getUsageSummary` is separate: it
- * uses the root client with an explicit `organizationId` filter. So is
- * `supportActorIds`, which needs the actors that transaction read.
+ * uses the root client with an explicit `organizationId` filter.
  */
 export interface DashboardData {
   screens: { total: number; online: number; offline: number; unpaired: number };
   locations: number;
   members: number;
   usage: Awaited<ReturnType<typeof getUsageSummary>>;
-  recentActivity: RecentActivityItem[];
   onboarding: {
     hasLocation: boolean;
     hasScreen: boolean;
@@ -58,16 +56,11 @@ export async function getDashboardData(organizationId: string): Promise<Dashboar
       });
       const locations = await tx.location.count();
       const members = await tx.membership.count({ where: { status: "ACTIVE" } });
-      const recent = await tx.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 });
-      return { screens, locations, members, recent };
+      return { screens, locations, members };
     }),
     getUsageSummary(organizationId),
   ]);
-  const { screens, locations, members, recent } = tenant;
-  const support = await supportActorIds(
-    organizationId,
-    recent.flatMap((row) => (row.actorType === "USER" && row.actorId ? [row.actorId] : [])),
-  );
+  const { screens, locations, members } = tenant;
 
   const nowMs = Date.now();
   let online = 0;
@@ -85,15 +78,6 @@ export async function getDashboardData(organizationId: string): Promise<Dashboar
     locations,
     members,
     usage,
-    recentActivity: recent.map((row) => ({
-      id: row.id,
-      action: row.action,
-      targetType: row.targetType,
-      targetId: row.targetId,
-      actorId: row.actorId,
-      bySupport: row.actorId !== null && support.has(row.actorId),
-      createdAt: row.createdAt,
-    })),
     onboarding: {
       hasLocation: locations > 0,
       hasScreen: total > 0,
@@ -101,4 +85,24 @@ export async function getDashboardData(organizationId: string): Promise<Dashboar
       hasTeammate: members > 1,
     },
   };
+}
+
+/** The organization's last ten audit entries, for the Activity page. */
+export async function getRecentActivity(organizationId: string): Promise<RecentActivityItem[]> {
+  const recent = await withOrgTransaction(organizationId, (tx) =>
+    tx.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 10 }),
+  );
+  const support = await supportActorIds(
+    organizationId,
+    recent.flatMap((row) => (row.actorType === "USER" && row.actorId ? [row.actorId] : [])),
+  );
+  return recent.map((row) => ({
+    id: row.id,
+    action: row.action,
+    targetType: row.targetType,
+    targetId: row.targetId,
+    actorId: row.actorId,
+    bySupport: row.actorId !== null && support.has(row.actorId),
+    createdAt: row.createdAt,
+  }));
 }

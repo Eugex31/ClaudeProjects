@@ -1,6 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
 import { prisma } from "@/lib/db/root";
 import { getDashboardData, formatBytes } from "@/lib/dashboard";
+import { seedPlans } from "@/test/helpers/db";
+
+beforeAll(seedPlans);
 
 describe("getDashboardData", () => {
   it("counts screens by derived online/offline and flags onboarding", async () => {

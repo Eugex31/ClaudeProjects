@@ -35,6 +35,14 @@ describe("AutoRefresh", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
+  it("can be asked to load less often", () => {
+    render(<AutoRefresh everyMs={60_000} />);
+    pass(59);
+    expect(refresh).not.toHaveBeenCalled();
+    pass(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("asks nothing while the tab is out of sight, and at once when it is back", () => {
     seen("hidden");
     render(<AutoRefresh />);

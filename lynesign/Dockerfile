@@ -28,6 +28,8 @@ CMD ["node", "server.js"]
 # imported by the web bundle, which excludes tsx since nothing in the web
 # app imports it — the worker runs from the full build node_modules instead)
 FROM base AS worker
+# Video lengths, posters and dashboard previews.
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/src ./src

@@ -643,6 +643,8 @@ model MediaAsset {
   sizeBytes        BigInt      @default(0)
   storageKey       String?
   thumbnailKey     String?
+  /// A few small silent seconds of a video, shown on the dashboard.
+  previewKey       String?
   checksum         String?
   width            Int?
   height           Int?

@@ -88,7 +88,7 @@ test("register, add a location and screen, pair it, and see it online", async ({
     page.locator(
       `xpath=//p[normalize-space(text())=${JSON.stringify(label)}]/following-sibling::p[1]`,
     );
-  await expect(statValue("Screens")).toHaveText("1");
+  await expect(statValue("Screens live")).toHaveText("1 of 1");
   await expect(statValue("Locations")).toHaveText("1");
   await expect(page.getByText(/3 of 4 steps done/i)).toBeVisible();
 });

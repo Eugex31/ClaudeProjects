@@ -599,6 +599,15 @@ export async function restoreAsset(id: string): Promise<{ error?: string }> {
 
   await ctx.db.mediaAsset.update({ where: { id }, data: { archivedAt: null } });
 
+  // The worker skips a removed video, so one may come back with no preview.
+  if (asset.kind === "VIDEO" && !asset.previewKey) {
+    await prisma.mediaProcessingJob.upsert({
+      where: { mediaAssetId: id },
+      create: { mediaAssetId: id },
+      update: { status: "PENDING", attempts: 0, lastError: null },
+    });
+  }
+
   await writeAudit({
     organizationId: ctx.organizationId,
     actorType: "USER",

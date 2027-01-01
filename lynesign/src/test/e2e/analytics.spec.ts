@@ -149,4 +149,23 @@ test("register, then read the analytics summary and narrow the date range", asyn
   await fromInput.blur();
 
   await expect(tile("Media plays")).toContainText("6");
+
+  // --- The dashboard shows what played today, and where ----------
+  await prisma.playbackEvent.createMany({
+    data: [1, 2].map((i) => ({
+      id: `today-${i}`,
+      organizationId: orgId,
+      screenId: screen.id,
+      mediaAssetId: asset.id,
+      playlistId: playlist.id,
+      source: "playlist",
+      airedAt: new Date(Date.now() - i * 20_000),
+      durationSeconds: 15,
+    })),
+  });
+  await page.goto("/dashboard");
+  const playing = page.getByRole("listitem").filter({ hasText: ASSET_NAME });
+  await expect(playing).toContainText("2 plays on 1 screen");
+  await expect(playing).toContainText("Live");
+  await expect(page.getByRole("row", { name: /2 100%/ })).toBeVisible();
 });

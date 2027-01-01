@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { AuditActorType } from "@prisma/client";
 import { beforeAll, describe, it, expect } from "vitest";
 
-import { getDashboardData } from "@/lib/dashboard";
+import { getRecentActivity } from "@/lib/dashboard";
 import { prisma } from "@/lib/db/root";
 import { seedPlans } from "@/test/helpers/db";
 import { makeOrg } from "@/test/helpers/orgs";
@@ -35,7 +35,7 @@ async function bySupport(
   const { id } = await prisma.auditLog.create({
     data: { organizationId, actorType, actorId, action: "location.create", targetType: "Location" },
   });
-  const { recentActivity } = await getDashboardData(organizationId);
+  const recentActivity = await getRecentActivity(organizationId);
   return recentActivity.find((item) => item.id === id)?.bySupport;
 }
 

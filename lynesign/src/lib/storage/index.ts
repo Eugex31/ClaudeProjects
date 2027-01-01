@@ -54,6 +54,11 @@ export function assetStorageKey(orgId: string, assetId: string, ext: string): st
   return `${assetPrefix(orgId, assetId)}original${dotExt}`;
 }
 
+/** Storage key for a video's short preview clip. Always an mp4. */
+export function assetPreviewKey(orgId: string, assetId: string): string {
+  return `${assetPrefix(orgId, assetId)}preview.mp4`;
+}
+
 /** Storage key for an asset's generated thumbnail. Always a webp. */
 export function assetThumbKey(orgId: string, assetId: string): string {
   return `${assetPrefix(orgId, assetId)}thumb.webp`;
