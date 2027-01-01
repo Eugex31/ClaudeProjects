@@ -8,12 +8,14 @@ import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 import {
+  BANNER_ACCEPT,
+  BANNER_SIZE,
+  bannerFileError,
   BREAK_SECONDS,
   EVERY_MINUTES,
-  LOGO_TOO_BIG,
-  MAX_LOGO_BYTES,
 } from "@/lib/validation/breaks";
 import { StatesPicker } from "@/components/app/states-picker";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +50,8 @@ import {
 export interface SponsorRow {
   id: string;
   name: string;
-  logoUrl: string;
+  bannerUrl: string;
+  video: boolean;
   /** yyyy-mm-dd, as a date field takes it. */
   startsOn: string;
   endsOn: string;
@@ -155,6 +158,21 @@ export function BreakSettingsForm({
   );
 }
 
+const UPLOAD_FAILED = "The banner could not be uploaded. Try again.";
+
+/** Puts the file in storage and answers where, or why not. */
+async function upload(file: File): Promise<{ key: string } | { error: string }> {
+  try {
+    const started = await startSponsorUploadAction(file.size, file.type);
+    if ("error" in started) return started;
+    const { url, headers } = started.upload;
+    const sent = await fetch(url, { method: "PUT", headers, body: file });
+    return sent.ok ? { key: started.key } : { error: UPLOAD_FAILED };
+  } catch {
+    return { error: UPLOAD_FAILED };
+  }
+}
+
 /** The fields of the dialog. Mounted each time it opens, so each opening starts afresh. */
 function SponsorForm({ sponsor, onSaved }: { sponsor?: SponsorRow; onSaved: () => void }) {
   const [where, setWhere] = React.useState(sponsor?.states.length ? "states" : "everywhere");
@@ -165,21 +183,28 @@ function SponsorForm({ sponsor, onSaved }: { sponsor?: SponsorRow; onSaved: () =
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    // Checked here too: the server refuses a far larger upload before the action
-    // runs, with no message to show.
-    const logo = (form.elements.namedItem("logo") as HTMLInputElement).files?.[0];
-    if (logo && logo.size > MAX_LOGO_BYTES) {
-      setError(LOGO_TOO_BIG);
+    const banner = (form.elements.namedItem("banner") as HTMLInputElement).files?.[0];
+    const refused = banner && bannerFileError(banner.size, banner.type);
+    if (refused) {
+      setError(refused);
       return;
     }
     const formData = new FormData(form);
-    // An untouched file field posts an empty file, which is not a new logo.
-    if (!logo) formData.delete("logo");
+    // The file goes straight to storage, so the server is told only where.
+    formData.delete("banner");
     formData.set("where", where);
     if (where === "states") states.forEach((code) => formData.append("states", code));
 
     setError(null);
     startTransition(async () => {
+      if (banner) {
+        const uploaded = await upload(banner);
+        if ("error" in uploaded) {
+          setError(uploaded.error);
+          return;
+        }
+        formData.set("uploadKey", uploaded.key);
+      }
       const result = await saveSponsorAction(formData);
       if (result.error) {
         setError(result.error);
@@ -201,16 +226,17 @@ function SponsorForm({ sponsor, onSaved }: { sponsor?: SponsorRow; onSaved: () =
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="sponsor-logo">Logo</Label>
+        <Label htmlFor="sponsor-banner">Banner</Label>
         <Input
-          id="sponsor-logo"
-          name="logo"
+          id="sponsor-banner"
+          name="banner"
           type="file"
-          accept="image/png,image/jpeg"
+          accept={BANNER_ACCEPT}
           required={!sponsor}
         />
         <p className="text-xs text-body">
-          PNG or JPEG, 500 KB at most.{sponsor ? " Leave empty to keep the current one." : null}
+          MP4 or GIF for motion, PNG or JPEG for still, 20 MB at most. Best size {BANNER_SIZE}.
+          {sponsor ? " Leave empty to keep the current one." : null}
         </p>
       </div>
 
@@ -283,7 +309,7 @@ export function SponsorDialog({ sponsor }: { sponsor?: SponsorRow }) {
         <DialogHeader>
           <DialogTitle>{sponsor ? "Edit sponsor" : "Add sponsor"}</DialogTitle>
           <DialogDescription>
-            Its logo is shown with the weather from the first day to the last. Sponsors that
+            Its banner is shown under the weather from the first day to the last. Sponsors that
             share a screen take turns.
           </DialogDescription>
         </DialogHeader>
@@ -313,7 +339,7 @@ export function SponsorTable({ sponsors }: { sponsors: SponsorRow[] }) {
   if (sponsors.length === 0) {
     return (
       <p className="text-sm text-body">
-        No sponsors yet. The weather shows with no sponsor line.
+        No sponsors yet. The weather shows with no banner.
       </p>
     );
   }
@@ -324,7 +350,7 @@ export function SponsorTable({ sponsors }: { sponsors: SponsorRow[] }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Logo</TableHead>
+            <TableHead>Banner</TableHead>
             <TableHead>Name</TableHead>
             <TableHead>Dates</TableHead>
             <TableHead>Where</TableHead>
@@ -337,13 +363,25 @@ export function SponsorTable({ sponsors }: { sponsors: SponsorRow[] }) {
           {sponsors.map((sponsor) => (
             <TableRow key={sponsor.id}>
               <TableCell>
-                {/* A signed link, which next/image cannot cache. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={sponsor.logoUrl}
-                  alt={`${sponsor.name} logo`}
-                  className="h-8 w-20 object-contain"
-                />
+                {sponsor.video ? (
+                  <video
+                    src={sponsor.bannerUrl}
+                    aria-label={`${sponsor.name} banner`}
+                    muted
+                    autoPlay
+                    loop
+                    playsInline
+                    className="h-8 w-24 min-w-24 object-contain"
+                  />
+                ) : (
+                  // A signed link, which next/image cannot cache.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={sponsor.bannerUrl}
+                    alt={`${sponsor.name} banner`}
+                    className="h-8 w-24 min-w-24 object-contain"
+                  />
+                )}
               </TableCell>
               <TableCell>{sponsor.name}</TableCell>
               <TableCell>{sponsor.dates}</TableCell>

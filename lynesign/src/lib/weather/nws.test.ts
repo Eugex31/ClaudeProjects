@@ -34,8 +34,15 @@ describe("nwsForecast", () => {
     });
     expect(forecast.hours.map((h) => h.label)).toEqual(["1 PM", "2 PM", "3 PM"]);
     expect(forecast.days).toEqual([
-      { date: "2026-12-28", label: "Mon", high: 62, low: 47, icon: "partly" },
-      { date: "2026-12-29", label: "Tue", high: 60, low: 41, icon: "storm" },
+      { date: "2026-12-28", label: "Mon", high: 62, low: 47, icon: "partly", condition: "Partly Sunny" },
+      {
+        date: "2026-12-29",
+        label: "Tue",
+        high: 60,
+        low: 41,
+        icon: "storm",
+        condition: "Chance Showers And Thunderstorms",
+      },
     ]);
     expect(calls[0].url).toBe("https://api.weather.gov/points/28.02,-81.73");
     expect(calls).toHaveLength(3);
@@ -73,7 +80,7 @@ describe("nwsForecast", () => {
 
     expect(forecast.hours.map((h) => h.label)).toEqual(["12 AM", "12 PM"]);
     expect(forecast.days).toEqual([
-      { date: "2026-12-29", label: "Tue", high: null, low: 66, icon: "moon" },
+      { date: "2026-12-29", label: "Tue", high: null, low: 66, icon: "moon", condition: "Clear" },
     ]);
   });
 

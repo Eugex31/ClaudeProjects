@@ -1,5 +1,5 @@
 /**
- * The width and height a PNG or JPEG says it has, read from its header. A small
+ * The width and height a PNG, JPEG or GIF says it has, read from its header. A small
  * file can say a huge size, and a screen has to decode all of it.
  */
 
@@ -60,9 +60,18 @@ function jpegSize(bytes: Uint8Array): ImageSize | null {
   return null;
 }
 
-/** Null for anything that is not a PNG or JPEG with a size that can be read. */
+const GIF_SIGNATURES = ["GIF87a", "GIF89a"].map((text) => [...text].map((c) => c.charCodeAt(0)));
+
+/** The size follows the signature, each number little end first. */
+function gifSize(bytes: Uint8Array): ImageSize | null {
+  if (bytes.length < 10) return null;
+  return sized(bytes[6] + bytes[7] * 256, bytes[8] + bytes[9] * 256);
+}
+
+/** Null for anything that is not a PNG, JPEG or GIF with a size that can be read. */
 export function imageSize(bytes: Uint8Array): ImageSize | null {
   if (has(bytes, 0, PNG_SIGNATURE)) return pngSize(bytes);
   if (has(bytes, 0, [0xff, 0xd8])) return jpegSize(bytes);
+  if (GIF_SIGNATURES.some((signature) => has(bytes, 0, signature))) return gifSize(bytes);
   return null;
 }

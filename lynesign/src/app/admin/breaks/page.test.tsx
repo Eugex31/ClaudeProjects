@@ -37,7 +37,7 @@ const list = vi.fn(async () => [
   {
     id: "s2",
     name: "Sunshine Bank",
-    logoKey: "platform/sponsors/b.jpg",
+    logoKey: "platform/sponsors/b.mp4",
     startsOn: day("2027-01-01"),
     endsOn: day("2027-03-01"),
     states: ["FL", "GA"],
@@ -99,9 +99,9 @@ describe("the admin breaks page", () => {
     expect(screen.getByRole("button", { name: "Add sponsor" })).toBeDefined();
 
     const acme = rowOf("Acme Coffee");
-    expect(within(acme).getByRole<HTMLImageElement>("img", { name: "Acme Coffee logo" }).src).toBe(
-      "http://files.test/platform/sponsors/a.png",
-    );
+    expect(
+      within(acme).getByRole<HTMLImageElement>("img", { name: "Acme Coffee banner" }).src,
+    ).toBe("http://files.test/platform/sponsors/a.png");
     expect(within(acme).getByText("1 Dec 2026 to 31 Dec 2026")).toBeDefined();
     expect(within(acme).getByText("Everywhere")).toBeDefined();
     expect(within(acme).getByText("On")).toBeDefined();
@@ -112,6 +112,10 @@ describe("the admin breaks page", () => {
     expect(within(acme).getByText("27 Dec 2026: 5")).toBeDefined();
 
     const bank = rowOf("Sunshine Bank");
+    const video = within(bank).getByLabelText<HTMLVideoElement>("Sunshine Bank banner");
+    expect(video.tagName).toBe("VIDEO");
+    expect(video.src).toBe("http://files.test/platform/sponsors/b.mp4");
+    expect(video.muted).toBe(true);
     expect(within(bank).getByText("1 Jan 2027 to 1 Mar 2027")).toBeDefined();
     expect(within(bank).getByText("FL, GA")).toBeDefined();
     expect(within(bank).getByText("Off")).toBeDefined();

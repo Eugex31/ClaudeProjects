@@ -46,11 +46,19 @@ describe("breakPlanFor", () => {
       everySeconds: 180,
       seconds: 15,
       card: { place: "Winter Haven", unit: "F", fetchedAt: NOW.toISOString() },
-      sponsors: [{ id: acme.id, name: "Acme Coffee", logo: { mediaId: acme.logoId } }],
+      sponsors: [
+        { id: acme.id, name: "Acme Coffee", video: false, logo: { mediaId: acme.logoId } },
+      ],
     });
     const url = new URL(plan!.sponsors[0].logo.url);
     expect(url.pathname.endsWith(acme.logoKey)).toBe(true);
     expect(url.searchParams.get("X-Amz-Expires")).toBe("3600");
+  });
+
+  it("says which sponsors have a video", async () => {
+    await sponsor({ logoId: "videologo", logoKey: "platform/sponsors/videologo.mp4" });
+
+    expect((await breakPlanFor(await screenAt(), NOW))!.sponsors[0].video).toBe(true);
   });
 
   it("follows the platform's settings", async () => {

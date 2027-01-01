@@ -261,7 +261,8 @@ the fit set on each of its frames.
 
 ## Weather breaks
 
-Between the items of a playlist the screen can show the local weather, with a sponsor's logo.
+Between the items of a playlist the screen can show the local weather for four days, with a
+sponsor's banner below: a picture, a GIF or a muted video. For video use H.264 MP4.
 The server decides how often and for how long. A break never cuts an item short, and canvases
 and empty screens get none.
 

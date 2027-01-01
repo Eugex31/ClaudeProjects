@@ -11,7 +11,7 @@ import { useReleaseVideo } from "../../src/components/player/use-release-video";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import type { WeatherView } from "../../src/lib/weather/types";
 import type { PlayerAd, PlayerBreaks } from "../shared/protocol";
-import { WeatherCard } from "./weather-card";
+import { WeatherCard, type Banner } from "./weather-card";
 
 /** Seconds for a picture or web page whose duration is not positive. */
 const MIN_STILL_SECONDS = 3;
@@ -84,7 +84,7 @@ export interface PlaylistPlayerProps {
   onShown: (item: ManifestItem, startedAt: Date, seconds: number) => void;
   /** Null for no breaks. */
   breaks: PlayerBreaks | null;
-  /** Called each time a break has had a sponsor's logo on screen. */
+  /** Called each time a break has had a sponsor's banner on screen. */
   onBreakShown: (sponsorId: string, startedAt: Date, seconds: number) => void;
   /** Called each time a network ad has been on screen. */
   onAdShown: (adId: string, startedAt: Date, seconds: number) => void;
@@ -247,13 +247,15 @@ export function PlaylistPlayer({
       {pause && !pause.ad && (
         <Break
           seconds={pause.seconds}
-          logoUrl={pause.sponsor?.logoUrl ?? null}
+          banner={
+            pause.sponsor ? { url: pause.sponsor.logoUrl, video: pause.sponsor.video } : null
+          }
           weather={breaks?.weather ?? null}
-          onDone={(withLogo) => {
+          onDone={(withBanner) => {
             breakLogRef.current.weather = performance.now();
             setPause(null);
-            if (pause.sponsor && withLogo) {
-              onBreakShown(pause.sponsor.id, withLogo.startedAt, withLogo.seconds);
+            if (pause.sponsor && withBanner) {
+              onBreakShown(pause.sponsor.id, withBanner.startedAt, withBanner.seconds);
             }
           }}
         />
@@ -347,19 +349,19 @@ function Ad({
 
 type BreakProps = {
   seconds: number;
-  logoUrl: string | null;
+  banner: Banner | null;
   /** Null once there is none to show, which ends the break. */
   weather: WeatherView | null;
-  /** Told what was shown with the logo drawn, or null when it never was. */
-  onDone: (withLogo: Shown) => void;
+  /** Told what was shown with the banner drawn, or null when it never was. */
+  onDone: (withBanner: Shown) => void;
 };
 
 /** One break. It calls onDone once. */
-function Break({ seconds, logoUrl, weather, onDone }: BreakProps) {
+function Break({ seconds, banner, weather, onDone }: BreakProps) {
   const [start] = React.useState(() => ({ date: new Date(), at: performance.now() }));
-  const logoDrawn = React.useRef(false);
+  const bannerDrawn = React.useRef(false);
   const finish = useOnce((shownFor: number) =>
-    onDone(logoDrawn.current ? { startedAt: start.date, seconds: shownFor } : null),
+    onDone(bannerDrawn.current ? { startedAt: start.date, seconds: shownFor } : null),
   );
 
   React.useEffect(() => {
@@ -377,9 +379,9 @@ function Break({ seconds, logoUrl, weather, onDone }: BreakProps) {
   return (
     <WeatherCard
       weather={weather}
-      logoUrl={logoUrl}
-      onLogoDrawn={() => {
-        logoDrawn.current = true;
+      banner={banner}
+      onBannerDrawn={() => {
+        bannerDrawn.current = true;
       }}
     />
   );

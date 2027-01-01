@@ -22,6 +22,8 @@ export type ForecastDay = {
   high: number | null;
   low: number | null;
   icon: WeatherIcon;
+  /** Of the day, or of the night when no day is left. */
+  condition: string;
 };
 
 /** The forecast a screen is sent. */
@@ -35,10 +37,12 @@ export type WeatherCard = {
 
 /** What the card shows at one moment. */
 export type WeatherView = {
-  place: string;
   unit: "F" | "C";
-  now: { temperature: number; condition: string; icon: WeatherIcon };
-  today: { high: number | null; low: number | null };
-  hours: { label: string; temperature: number }[];
-  days: { label: string; high: number | null; low: number | null; icon: WeatherIcon }[];
+  days: {
+    label: string;
+    high: number | null;
+    low: number | null;
+    icon: WeatherIcon;
+    condition: string;
+  }[];
 };

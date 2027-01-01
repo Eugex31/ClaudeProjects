@@ -897,7 +897,7 @@ answers. The program holds the device token and never hands it to the page. It l
 by `src/components/player/canvas-player.tsx`, the renderer of the dashboard preview.
 
 **On the card** (`/var/lib/lynesign-player`): the server address, the pairing, the last sync
-answer, the media files by asset id, the sponsor logos, and the unsent play records. Each is written so that a
+answer, the media files by asset id, the sponsor banners, and the unsent play records. Each is written so that a
 power cut leaves the old value or the new one. New content is downloaded whole before the
 screen switches to it, and only a "token not recognized" answer from the server erases it.
 
@@ -992,8 +992,10 @@ files change. Kernel and firmware are updated by hand. Preparing, shipping and p
 ## Screen breaks
 
 A break is a full-screen card between two items of a playlist. The first kind is the weather for
-the screen's location, with a sponsor's logo. Design:
-[`specs/2026-12-28-screen-breaks-weather-design.md`](specs/2026-12-28-screen-breaks-weather-design.md).
+the screen's location: four days, with a sponsor's banner below. Design:
+[`specs/2026-12-28-screen-breaks-weather-design.md`](specs/2026-12-28-screen-breaks-weather-design.md),
+with the card and the banner redrawn in
+[`specs/2027-01-01-weather-banner-design.md`](specs/2027-01-01-weather-banner-design.md).
 
 **Data.** Migrations `prisma/migrations/20261228*`.
 
@@ -1001,10 +1003,10 @@ the screen's location, with a sponsor's logo. Design:
 | --- | --- |
 | `Location.matchedPlace` | the place the coordinates were looked up for |
 | `WeatherForecast` | one forecast per place, shared by every screen there |
-| `Sponsor` | name, logo, first and last day, states (none means everywhere), on or off |
+| `Sponsor` | name, banner (`logoId`, `logoKey`), first and last day, states (none means everywhere), on or off |
 | `BreakSettings` | how often breaks happen and how long they last, for the whole platform (3 minutes and 15 seconds until changed) |
 | `Screen.breaksEnabled` | the customer's switch for a screen, on by default |
-| `SponsorPlay` | one row per break shown with a sponsor's logo |
+| `SponsorPlay` | one row per break shown with a sponsor's banner |
 
 The global tables belong to no organization and carry no row-level security.
 
@@ -1026,13 +1028,15 @@ location with no weather. Breaks are not part of the content, so a new forecast 
 **On the screen.** The program takes breaks only from a sync of its current run: after a restart
 there are none until one succeeds, because a Pi 4 cannot tell how old a saved forecast is. It
 ages the forecast by the server's time carried forward on a monotonic clock, and lists a sponsor
-once its logo is on the card. The page shows the card after the item that is playing once the
+once its banner is on the card. The page shows the card after the item that is playing once the
 interval has passed, counted from the end of the last break. Sponsors take turns. A page the
 program has not answered for 5 minutes drops its breaks and plays on.
 
 **Admin.** `/admin/breaks` (`breaks.manage`: Owner and Manager) edits sponsors and the two
 numbers, and shows each sponsor's plays per day, in the screen's own time zone, for the last 30
-days. A logo is a PNG or JPEG of at most 500 KB and 4000 pixels a side. Customers switch a
+days. A banner is an MP4, GIF, PNG or JPEG of at most 20 MB (pictures 4000 pixels a side),
+uploaded straight to storage and judged by its own bytes; it has 1620 x 300 of a 1920 x 1080
+screen. Customers switch a
 screen's breaks on **Screens** (`screen.update`).
 
 **Counts.** A break reaches `POST /api/player/events` as `source: "break"` with a `sponsorId` and

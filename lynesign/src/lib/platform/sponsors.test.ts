@@ -1,6 +1,6 @@
 /**
- * Sponsors and break settings: only an Owner or a Manager changes them, a logo is
- * judged by its own bytes, and every input is hostile.
+ * Sponsors and break settings: only an Owner or a Manager changes them, a banner
+ * is judged by its own bytes, and every input is hostile.
  */
 
 import { randomUUID } from "node:crypto";
@@ -16,6 +16,7 @@ import {
   saveSponsor,
   setSponsorEnabled,
   sponsorCounts,
+  startSponsorUpload,
 } from "@/lib/platform/sponsors";
 import { storage } from "@/lib/storage";
 import { jpegHeader, pngHeader } from "@/test/helpers/images";
@@ -37,15 +38,28 @@ vi.mock("next/navigation", () => ({
 
 const PNG = pngHeader(8, 8);
 const JPEG = jpegHeader(8, 8);
+const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+const gifHeader = (width: number, height: number) => [
+  ...ascii("GIF89a"),
+  width & 0xff,
+  width >> 8,
+  height & 0xff,
+  height >> 8,
+];
+const GIF = gifHeader(8, 8);
+// A box's length, then "ftyp".
+const MP4 = [0, 0, 0, 24, ...ascii("ftypisom")];
 
-/** A file that starts with `head` and is `size` bytes long. */
-function file(head: number[], { size = 64, name = "logo.png", type = "image/png" } = {}) {
+const uploadKey = () => `platform/sponsor-uploads/${randomUUID().replaceAll("-", "")}`;
+
+/** A file put in storage as the browser would: `head`, then zeros up to `size`. */
+async function upload(head: number[], { size = 64, type = "image/png" } = {}): Promise<string> {
   const bytes = new Uint8Array(size);
   bytes.set(head.slice(0, size));
-  return new File([bytes], name, { type });
+  const key = uploadKey();
+  await storage.putObject(key, bytes, type);
+  return key;
 }
-
-const textFile = (text: string, name: string, type: string) => new File([text], name, { type });
 
 type Fields = Record<string, string | string[] | File | undefined>;
 
@@ -56,7 +70,6 @@ function form(fields: Fields = {}): FormData {
     startsOn: "2026-12-01",
     endsOn: "2026-12-31",
     where: "everywhere",
-    logo: file(PNG),
     ...fields,
   };
   const data = new FormData();
@@ -67,6 +80,10 @@ function form(fields: Fields = {}): FormData {
   }
   return data;
 }
+
+/** Saves the form with a picture just uploaded, unless the fields say otherwise. */
+const add = async (fields: Fields = {}) =>
+  saveSponsor(form({ uploadKey: await upload(PNG), ...fields }));
 
 const entries = () =>
   prisma.auditLog.findMany({
@@ -114,7 +131,8 @@ afterEach(async () => {
 const guarded: [string, () => Promise<unknown>][] = [
   ["listSponsors", () => listSponsors()],
   ["sponsorCounts", () => sponsorCounts()],
-  ["saveSponsor", () => saveSponsor(form())],
+  ["startSponsorUpload", () => startSponsorUpload(64, "video/mp4")],
+  ["saveSponsor", () => saveSponsor(form({ uploadKey: uploadKey() }))],
   ["setSponsorEnabled", () => setSponsorEnabled("s1", false)],
   ["saveBreakSettings", () => saveBreakSettings(5, 20)],
 ];
@@ -148,7 +166,7 @@ describe("who may manage breaks", () => {
   it("lets a Manager", async () => {
     platformRole = "MANAGER";
 
-    expect(await saveSponsor(form())).toEqual({});
+    expect(await add()).toEqual({});
     expect(await saveBreakSettings(5, 20)).toEqual({});
     expect(await listSponsors()).toHaveLength(1);
   });
@@ -209,9 +227,36 @@ describe("break settings", () => {
   });
 });
 
+describe("startSponsorUpload", () => {
+  it("answers where to put the file", async () => {
+    const started = await startSponsorUpload(64, "video/mp4");
+
+    expect(started).toMatchObject({
+      key: expect.stringMatching(/^platform\/sponsor-uploads\/[0-9a-f]{32}$/),
+      upload: { url: expect.any(String), headers: expect.any(Object) },
+    });
+  });
+
+  it("takes 20 MB", async () => {
+    expect(await startSponsorUpload(20 * 1024 * 1024, "video/mp4")).toHaveProperty("key");
+  });
+
+  it.each([
+    [20 * 1024 * 1024 + 1, "video/mp4", "The banner must be 20 MB or smaller."],
+    [0, "image/gif", "The file is empty."],
+    [1.5, "image/gif", "The file is empty."],
+    [64, "image/svg+xml", "The banner must be an MP4 video or a GIF, PNG or JPEG picture."],
+    [64, undefined, "The banner must be an MP4 video or a GIF, PNG or JPEG picture."],
+  ])("refuses %s bytes of %s", async (size, type, error) => {
+    expect(await startSponsorUpload(size, type as string)).toEqual({ error });
+  });
+});
+
 describe("adding a sponsor", () => {
-  it("stores it with its logo, and logs it", async () => {
-    expect(await saveSponsor(form({ name: "  Acme Coffee  " }))).toEqual({});
+  it("stores it with its banner, removes the upload and logs it", async () => {
+    const key = await upload(PNG);
+
+    expect(await saveSponsor(form({ name: "  Acme Coffee  ", uploadKey: key }))).toEqual({});
 
     const saved = await only();
     expect(saved).toMatchObject({
@@ -227,6 +272,7 @@ describe("adding a sponsor", () => {
       sizeBytes: 64,
       contentType: "image/png",
     });
+    expect(await storage.headObject(key)).toBeNull();
 
     const logged = await entries();
     expect(logged).toHaveLength(1);
@@ -240,30 +286,32 @@ describe("adding a sponsor", () => {
     });
   });
 
-  it("judges a logo by its first bytes, not by its name or declared type", async () => {
-    const logo = file(JPEG, { name: "logo.txt", type: "text/plain" });
+  it.each([
+    ["PNG", PNG, "png", "image/png"],
+    ["JPEG", JPEG, "jpg", "image/jpeg"],
+    ["GIF", GIF, "gif", "image/gif"],
+    ["MP4", MP4, "mp4", "video/mp4"],
+  ])("knows a %s by its first bytes, not its declared type", async (_, head, ext, type) => {
+    const key = await upload(head, { type: "text/plain" });
 
-    expect(await saveSponsor(form({ logo }))).toEqual({});
+    expect(await saveSponsor(form({ uploadKey: key }))).toEqual({});
 
     const saved = await only();
-    expect(saved.logoKey).toBe(`platform/sponsors/${saved.logoId}.jpg`);
-    expect((await storage.headObject(saved.logoKey))?.contentType).toBe("image/jpeg");
-  });
-
-  it("takes a logo of 500 KB", async () => {
-    expect(await saveSponsor(form({ logo: file(PNG, { size: 500 * 1024 }) }))).toEqual({});
+    expect(saved.logoKey).toBe(`platform/sponsors/${saved.logoId}.${ext}`);
+    expect((await storage.headObject(saved.logoKey))?.contentType).toBe(type);
   });
 
   it.each([
     ["PNG", pngHeader(4000, 4000)],
     ["JPEG", jpegHeader(4000, 4000)],
-  ])("takes a %s logo of 4000 pixels a side", async (_, head) => {
-    expect(await saveSponsor(form({ logo: file(head) }))).toEqual({});
+    ["GIF", gifHeader(4000, 4000)],
+  ])("takes a %s of 4000 pixels a side", async (_, head) => {
+    expect(await add({ uploadKey: await upload(head) })).toEqual({});
   });
 
-  it("gives every uploaded logo its own id", async () => {
-    await saveSponsor(form());
-    await saveSponsor(form());
+  it("gives every uploaded banner its own id", async () => {
+    await add();
+    await add();
 
     const ids = (await prisma.sponsor.findMany()).map((s) => s.logoId);
     expect(new Set(ids).size).toBe(2);
@@ -272,49 +320,50 @@ describe("adding a sponsor", () => {
   it("keeps the chosen states, once each", async () => {
     const states = ["FL", "GA", "FL"];
 
-    expect(await saveSponsor(form({ where: "states", states }))).toEqual({});
+    expect(await add({ where: "states", states })).toEqual({});
     expect((await only()).states).toEqual(["FL", "GA"]);
   });
 
   it("ignores ticked states when it appears everywhere", async () => {
-    expect(await saveSponsor(form({ states: ["FL"] }))).toEqual({});
+    expect(await add({ states: ["FL"] })).toEqual({});
     expect((await only()).states).toEqual([]);
   });
 
   it("may run for a single day", async () => {
-    expect(await saveSponsor(form({ endsOn: "2026-12-01" }))).toEqual({});
+    expect(await add({ endsOn: "2026-12-01" })).toEqual({});
   });
 
-  const NOT_AN_IMAGE = "The logo must be a PNG or JPEG image.";
-  const TOO_BIG = "The logo must be 500 KB or smaller.";
-  const TOO_LARGE = "The logo must be 4000 pixels or smaller on each side.";
-  const NO_SIZE = "The logo's size could not be read. Save it again as a PNG or JPEG.";
+  const WRONG_TYPE = "The banner must be an MP4 video or a GIF, PNG or JPEG picture.";
+  const TOO_LARGE = "A picture must be 4000 pixels or smaller on each side.";
+  const NO_SIZE = "The picture's size could not be read. Save it again.";
+
+  it.each<[string, number[], number | undefined, string]>([
+    ["an SVG", ascii('<svg xmlns="http://www.w3.org/2000/svg"/>'), undefined, WRONG_TYPE],
+    ["text", ascii("hello"), undefined, WRONG_TYPE],
+    ["half a PNG signature", PNG.slice(0, 4), 4, WRONG_TYPE],
+    ["one byte over 20 MB", MP4, 20 * 1024 * 1024 + 1, "The banner must be 20 MB or smaller."],
+    ["a PNG too wide", pngHeader(4001, 100), undefined, TOO_LARGE],
+    ["a small file of a huge PNG", pngHeader(10_000, 10_000), undefined, TOO_LARGE],
+    ["a JPEG too tall", jpegHeader(100, 4001), undefined, TOO_LARGE],
+    ["a GIF too wide", gifHeader(4001, 100), undefined, TOO_LARGE],
+    ["a PNG with no size", PNG.slice(0, 8), undefined, NO_SIZE],
+    ["a JPEG with no size", [0xff, 0xd8, 0xff, 0xe0], undefined, NO_SIZE],
+  ])("refuses %s, keeping nothing", async (_, head, size, error) => {
+    const key = await upload(head, { size });
+    const put = vi.spyOn(storage, "putObject");
+
+    expect(await saveSponsor(form({ uploadKey: key }))).toEqual({ error });
+
+    expect(await prisma.sponsor.count()).toBe(0);
+    expect(await entries()).toEqual([]);
+    expect(put).not.toHaveBeenCalled();
+    expect(await storage.headObject(key)).toBeNull();
+  });
 
   it.each<[string, Fields, string]>([
     ["no name", { name: undefined }, "Enter the sponsor's name."],
     ["a blank name", { name: "   " }, "Enter the sponsor's name."],
-    ["a file for a name", { name: file(PNG) }, "Enter the sponsor's name."],
-    ["no logo", { logo: undefined }, "Choose a logo."],
-    ["an untouched file field", { logo: new File([], "") }, "Choose a logo."],
-    ["text for a logo", { logo: "logo.png" }, "Choose a logo."],
-    [
-      "an SVG",
-      { logo: textFile('<svg xmlns="http://www.w3.org/2000/svg"/>', "logo.svg", "image/svg+xml") },
-      NOT_AN_IMAGE,
-    ],
-    ["a text file named .png", { logo: textFile("hello", "logo.png", "image/png") }, NOT_AN_IMAGE],
-    ["a GIF", { logo: textFile("GIF89a......", "logo.gif", "image/gif") }, NOT_AN_IMAGE],
-    ["half a PNG signature", { logo: file(PNG, { size: 4 }) }, NOT_AN_IMAGE],
-    ["an empty file", { logo: new File([], "logo.png") }, NOT_AN_IMAGE],
-    ["a 600 KB image", { logo: file(PNG, { size: 600 * 1024 }) }, TOO_BIG],
-    ["one byte over 500 KB", { logo: file(PNG, { size: 500 * 1024 + 1 }) }, TOO_BIG],
-    ["a PNG too wide", { logo: file(pngHeader(4001, 100)) }, TOO_LARGE],
-    ["a PNG too tall", { logo: file(pngHeader(100, 4001)) }, TOO_LARGE],
-    ["a small file of a huge PNG", { logo: file(pngHeader(10_000, 10_000)) }, TOO_LARGE],
-    ["a JPEG too wide", { logo: file(jpegHeader(4001, 100)) }, TOO_LARGE],
-    ["a JPEG too tall", { logo: file(jpegHeader(100, 4001)) }, TOO_LARGE],
-    ["a PNG with no size", { logo: file(PNG.slice(0, 8)) }, NO_SIZE],
-    ["a JPEG with no size", { logo: file([0xff, 0xd8, 0xff, 0xe0]) }, NO_SIZE],
+    ["a file for a name", { name: new File(["x"], "x") }, "Enter the sponsor's name."],
     ["no first day", { startsOn: undefined }, "Choose the first day."],
     ["no last day", { endsOn: "" }, "Choose the last day."],
     ["a day that does not exist", { startsOn: "2026-02-30" }, "Choose the first day."],
@@ -328,14 +377,31 @@ describe("adding a sponsor", () => {
     ["chosen states with none chosen", { where: "states" }, "Choose at least one state."],
     ["an unknown state", { where: "states", states: ["FL", "ZZ"] }, "Choose states from the list."],
     ["a state in small letters", { where: "states", states: ["fl"] }, "Choose states from the list."],
-  ])("refuses %s", async (_, fields, error) => {
+  ])("refuses %s, removing the upload", async (_, fields, error) => {
+    const key = await upload(PNG);
     const put = vi.spyOn(storage, "putObject");
 
-    expect(await saveSponsor(form(fields))).toEqual({ error });
+    expect(await saveSponsor(form({ uploadKey: key, ...fields }))).toEqual({ error });
 
     expect(await prisma.sponsor.count()).toBe(0);
     expect(await entries()).toEqual([]);
     expect(put).not.toHaveBeenCalled();
+    expect(await storage.headObject(key)).toBeNull();
+  });
+
+  it.each<[string, Fields, string]>([
+    ["no upload", {}, "Choose a banner."],
+    ["an empty upload key", { uploadKey: "" }, "Choose a banner."],
+    ["a key of something else", { uploadKey: "platform/sponsors/a.png" }, "The upload is not there. Try again."],
+    ["a file for a key", { uploadKey: new File(["x"], "x") }, "The upload is not there. Try again."],
+    ["a key nothing was put at", { uploadKey: uploadKey() }, "The upload is not there. Try again."],
+  ])("refuses %s, touching no file", async (_, fields, error) => {
+    const remove = vi.spyOn(storage, "deleteObject");
+
+    expect(await saveSponsor(form(fields))).toEqual({ error });
+
+    expect(await prisma.sponsor.count()).toBe(0);
+    expect(remove.mock.calls.flat()).not.toContain("platform/sponsors/a.png");
   });
 
   it("refuses something that is not a form", async () => {
@@ -345,11 +411,12 @@ describe("adding a sponsor", () => {
     expect(await prisma.sponsor.count()).toBe(0);
   });
 
-  it("saves nothing when the logo cannot be stored", async () => {
+  it("saves nothing when the banner cannot be stored", async () => {
+    const key = await upload(PNG);
     vi.spyOn(storage, "putObject").mockRejectedValueOnce(new Error("storage is down"));
 
-    expect(await saveSponsor(form())).toEqual({
-      error: "The logo could not be uploaded. Try again.",
+    expect(await saveSponsor(form({ uploadKey: key }))).toEqual({
+      error: "The banner could not be uploaded. Try again.",
     });
     expect(await prisma.sponsor.count()).toBe(0);
     expect(await entries()).toEqual([]);
@@ -357,11 +424,11 @@ describe("adding a sponsor", () => {
 });
 
 describe("editing a sponsor", () => {
-  it("keeps the logo when none is chosen, and logs it", async () => {
+  it("keeps the banner when none is uploaded, and logs it", async () => {
     const before = await sponsor({ enabled: false });
     const fields = { id: before.id, name: "New name", where: "states", states: ["TX"] };
 
-    expect(await saveSponsor(form({ ...fields, logo: new File([], "") }))).toEqual({});
+    expect(await saveSponsor(form(fields))).toEqual({});
 
     expect(await only()).toMatchObject({
       id: before.id,
@@ -381,10 +448,10 @@ describe("editing a sponsor", () => {
     });
   });
 
-  it("gives a new logo a new id", async () => {
+  it("gives a new banner a new id", async () => {
     const before = await sponsor();
 
-    expect(await saveSponsor(form({ id: before.id }))).toEqual({});
+    expect(await add({ id: before.id })).toEqual({});
 
     const after = await only();
     expect(after.logoId).not.toBe(before.logoId);
@@ -393,9 +460,10 @@ describe("editing a sponsor", () => {
   });
 
   it("refuses a sponsor that is not there, storing nothing", async () => {
+    const key = await upload(PNG);
     const put = vi.spyOn(storage, "putObject");
 
-    expect(await saveSponsor(form({ id: "nobody" }))).toEqual({
+    expect(await saveSponsor(form({ id: "nobody", uploadKey: key }))).toEqual({
       error: "That sponsor no longer exists.",
     });
     expect(await prisma.sponsor.count()).toBe(0);

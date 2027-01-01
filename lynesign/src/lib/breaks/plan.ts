@@ -47,6 +47,7 @@ export async function breakPlanFor(
         sponsors.map(async ({ id, name, logoId, logoKey }) => ({
           id,
           name,
+          video: logoKey.endsWith(".mp4"),
           logo: {
             mediaId: logoId,
             url: await storage.createDownloadUrl(logoKey, DOWNLOAD_URL_TTL_SECONDS),

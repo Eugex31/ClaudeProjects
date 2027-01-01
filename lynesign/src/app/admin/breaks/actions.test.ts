@@ -4,12 +4,15 @@ import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 
 const save = vi.fn<(form: FormData) => Promise<{ error?: string }>>(async () => ({}));
 const enable = vi.fn<(id: string, enabled: boolean) => Promise<object>>(async () => ({}));
 const settings = vi.fn<(every: number, seconds: number) => Promise<object>>(async () => ({}));
+const startUpload = vi.fn<(size: number, type: string) => Promise<object>>(async () => ({}));
 vi.mock("@/lib/platform/sponsors", () => ({
+  startSponsorUpload: (size: number, type: string) => startUpload(size, type),
   saveSponsor: (form: FormData) => save(form),
   setSponsorEnabled: (id: string, enabled: boolean) => enable(id, enabled),
   saveBreakSettings: (every: number, seconds: number) => settings(every, seconds),
@@ -29,6 +32,13 @@ describe("the breaks actions", () => {
 
     expect(save).toHaveBeenCalledWith(form);
     expect(revalidate).toHaveBeenCalledWith("/admin/breaks");
+  });
+
+  it("asks where to put a banner, changing no page", async () => {
+    await startSponsorUploadAction(64, "video/mp4");
+
+    expect(startUpload).toHaveBeenCalledWith(64, "video/mp4");
+    expect(revalidate).not.toHaveBeenCalled();
   });
 
   it("switches a sponsor and refreshes the page", async () => {

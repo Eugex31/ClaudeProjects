@@ -5,7 +5,14 @@
 
 import type { WeatherCard } from "../weather/types";
 
-export type BreakSponsor = { id: string; name: string; logo: { mediaId: string; url: string } };
+export type BreakSponsor = {
+  id: string;
+  name: string;
+  /** Whether the banner is a video. */
+  video: boolean;
+  /** The banner's file. Named as it was when a sponsor had a logo, for the players that read it. */
+  logo: { mediaId: string; url: string };
+};
 
 export type BreakPlan = {
   /** At least this long from one break to the next. */

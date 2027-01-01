@@ -16,7 +16,7 @@ import { resetDb, seedPlans } from "../helpers/db";
  * Breaks, from the sponsor to its count, with the Owner and the customer each in
  * their own browser:
  *
- *   the Owner adds a sponsor with a logo -> a screen in Winter Haven syncs and is
+ *   the Owner adds a sponsor with a banner -> a screen in Winter Haven syncs and is
  *   sent the weather with that sponsor -> it reports the break it showed -> the
  *   Owner sees it counted -> the customer switches the screen's breaks off -> the
  *   next sync carries none.
@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   await seedPlans();
 });
 
-// The bucket is shared with the dev app, so the logo stored here is removed.
+// The bucket is shared with the dev app, so the banner stored here is removed.
 test.afterAll(async () => {
   for (const { logoKey } of await prisma.sponsor.findMany()) await storage.deleteObject(logoKey);
 });
@@ -56,13 +56,13 @@ test("a sponsor is shown, counted, and gone once breaks are switched off", async
   });
   const { screenId, deviceToken } = await seedScreenInWinterHaven(organizationId, request);
 
-  // --- The Owner adds a sponsor with a logo ---------------------------------
+  // --- The Owner adds a sponsor with a banner -------------------------------
   await signInAsOwner(owner, `owner-${stamp}@example.com`);
   await owner.goto("/admin/breaks");
   await owner.getByRole("button", { name: "Add sponsor" }).click();
   const dialog = owner.getByRole("dialog");
   await dialog.getByLabel("Name", { exact: true }).fill(SPONSOR_NAME);
-  await dialog.getByLabel("Logo").setInputFiles(SAMPLE_PNG);
+  await dialog.getByLabel("Banner").setInputFiles(SAMPLE_PNG);
   await dialog.getByLabel("First day").fill(dayFromToday(-2));
   await dialog.getByLabel("Last day").fill(dayFromToday(30));
   await dialog.getByRole("button", { name: "Save sponsor" }).click();
@@ -74,7 +74,7 @@ test("a sponsor is shown, counted, and gone once breaks are switched off", async
   const plan = await fetchBreaks(request, deviceToken);
   expect(plan).toMatchObject({
     card: { place: "Winter Haven" },
-    sponsors: [{ name: SPONSOR_NAME }],
+    sponsors: [{ name: SPONSOR_NAME, video: false }],
   });
   const sponsor = plan!.sponsors[0];
   expect((await request.get(sponsor.logo.url)).status()).toBe(200);

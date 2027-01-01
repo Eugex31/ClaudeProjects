@@ -23,6 +23,16 @@ describe("imageSize", () => {
     expect(read(...bytes)).toEqual({ width: 10_000, height: 3 });
   });
 
+  it.each(["GIF87a", "GIF89a"])("reads the size of a %s", (signature) => {
+    const head = [...signature].map((c) => c.charCodeAt(0));
+    // 4001 x 300, little end first.
+    expect(read(...head, 0xa1, 0x0f, 0x2c, 0x01)).toEqual({ width: 4001, height: 300 });
+  });
+
+  it("is null for a GIF cut short", () => {
+    expect(read(0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0)).toBeNull();
+  });
+
   it("reads a PNG wider than two bytes can say", () => {
     expect(read(...pngHeader(70_000, 1))).toEqual({ width: 70_000, height: 1 });
   });

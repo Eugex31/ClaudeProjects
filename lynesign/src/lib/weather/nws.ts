@@ -77,16 +77,18 @@ function daysOf(periods: Period[]): ForecastDay[] {
   const days = new Map<string, ForecastDay>();
   for (const period of periods) {
     const date = period.startTime.slice(0, 10);
-    const icon = iconOf(period.shortForecast, period.isDaytime);
+    const condition = period.shortForecast;
+    const icon = iconOf(condition, period.isDaytime);
     let day = days.get(date);
     if (!day) {
       const label = WEEKDAYS[new Date(date).getUTCDay()];
-      day = { date, label, high: null, low: null, icon };
+      day = { date, label, high: null, low: null, icon, condition };
       days.set(date, day);
     }
     if (period.isDaytime) {
       day.high = period.temperature;
       day.icon = icon;
+      day.condition = condition;
     } else {
       day.low = period.temperature;
     }

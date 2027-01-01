@@ -22,42 +22,42 @@ const card: WeatherCard = {
     high: 62 + i,
     low: 47 + i,
     icon: "partly" as const,
+    condition: "Partly Cloudy",
   })),
 };
 
+const labels = (of: WeatherCard, time = "13:30") =>
+  viewOf(of, at(time))!.days.map((d) => d.label);
+
 describe("viewOf", () => {
-  it("shows the next 5 hours after the current one", () => {
-    expect(viewOf(card, at("13:30"))!.hours.map((h) => h.label)).toEqual([
-      "2 PM",
-      "3 PM",
-      "4 PM",
-      "5 PM",
-      "6 PM",
-    ]);
-    expect(viewOf(card, at("13:30"))!.hours[0]).toEqual({ label: "2 PM", temperature: 58 });
-  });
-
-  it("takes now from the current hour", () => {
-    expect(viewOf(card, at("15:10"))!.now).toEqual({
-      temperature: card.hours[2].temperature,
-      condition: "Sunny",
-      icon: "sun",
-    });
-    expect(viewOf(card, at("15:00"))!.now.temperature).toBe(card.hours[2].temperature);
-  });
-
-  it("splits today from the next 5 days", () => {
+  it("shows four days from today", () => {
     const view = viewOf(card, at("13:30"))!;
-    expect(view).toMatchObject({ place: "Winter Haven", unit: "F" });
-    expect(view.today).toEqual({ high: 62, low: 47 });
-    expect(view.days.map((d) => d.label)).toEqual(["Tue", "Wed", "Thu", "Fri", "Sat"]);
-    expect(view.days[0]).toEqual({ label: "Tue", high: 63, low: 48, icon: "partly" });
+
+    expect(view.unit).toBe("F");
+    expect(view.days.map((d) => d.label)).toEqual(["Mon", "Tue", "Wed", "Thu"]);
+    expect(view.days[0]).toEqual({
+      label: "Mon",
+      high: 62,
+      low: 47,
+      icon: "partly",
+      condition: "Partly Cloudy",
+    });
   });
 
-  it("has no high or low when the forecast has no today", () => {
-    const view = viewOf({ ...card, days: card.days.slice(1) }, at("13:30"))!;
-    expect(view.today).toEqual({ high: null, low: null });
-    expect(view.days[0].label).toBe("Tue");
+  it("starts tomorrow once today has no high left", () => {
+    const days = card.days.map((day, i) => (i === 0 ? { ...day, high: null } : day));
+
+    expect(labels({ ...card, days })).toEqual(["Tue", "Wed", "Thu", "Fri"]);
+  });
+
+  it("starts at the next day there is when the forecast has no today", () => {
+    expect(labels({ ...card, days: card.days.slice(1) })).toEqual(["Tue", "Wed", "Thu", "Fri"]);
+  });
+
+  it("leaves the condition empty for a forecast saved before it was kept", () => {
+    const days = card.days.map((day) => ({ ...day, condition: undefined as unknown as string }));
+
+    expect(viewOf({ ...card, days }, at("13:30"))!.days[0].condition).toBe("");
   });
 
   it("is null once more than 3 hours old", () => {

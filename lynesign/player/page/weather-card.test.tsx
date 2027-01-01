@@ -2,152 +2,165 @@ import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WeatherIcon, WeatherView } from "../../src/lib/weather/types";
-import { WeatherCard } from "./weather-card";
+import { WeatherCard, type Banner } from "./weather-card";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const hour = (label: string, temperature: number) => ({ label, temperature });
-const day = (label: string, high: number | null, icon: WeatherIcon = "sun") => ({
+const day = (label: string, high: number | null, low: number | null = 60) => ({
   label,
   high,
-  low: 40,
-  icon,
+  low,
+  icon: "partly" as WeatherIcon,
+  condition: "Partly Cloudy",
 });
 
 const WEATHER: WeatherView = {
-  place: "Winter Haven",
   unit: "F",
-  now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
-  today: { high: 62, low: 47 },
-  hours: [
-    hour("1 PM", 58),
-    hour("2 PM", 60),
-    hour("3 PM", 63),
-    hour("4 PM", 64),
-    hour("5 PM", 59),
+  days: [
+    day("Thu", 74),
+    day("Fri", 76, 62),
+    day("Sat", 76, 65),
+    { ...day("Sun", 75, 54), icon: "storm", condition: "Chance Of Storms" },
   ],
-  days: [day("Tue", 66), day("Wed", 67), day("Thu", 65), day("Fri", 68), day("Sat", 69)],
 };
 
-function mount(weather: WeatherView = WEATHER, logoUrl: string | null = "/media/logo1") {
-  const onLogoDrawn = vi.fn();
+const PICTURE: Banner = { url: "/media/banner1", video: false };
+const VIDEO: Banner = { url: "/media/banner2", video: true };
+
+function mount(weather: WeatherView = WEATHER, banner: Banner | null = PICTURE) {
+  const onBannerDrawn = vi.fn();
   const view = render(
-    <WeatherCard weather={weather} logoUrl={logoUrl} onLogoDrawn={onLogoDrawn} />,
+    <WeatherCard weather={weather} banner={banner} onBannerDrawn={onBannerDrawn} />,
   );
   return {
     ...view,
-    onLogoDrawn,
-    text: () => view.container.textContent!,
+    onBannerDrawn,
     card: () => view.getByTestId("weather-card"),
-    logo: () => view.container.querySelector("img"),
+    stage: () => view.getByTestId("weather-stage"),
+    days: () => view.queryAllByRole("listitem").map((item) => item.textContent),
+    img: () => view.container.querySelector("img"),
+    video: () => view.container.querySelector("video"),
+    space: () => view.queryByTestId("banner"),
   };
 }
 
+const screen = (width: number, height: number) => {
+  vi.stubGlobal("innerWidth", width);
+  vi.stubGlobal("innerHeight", height);
+};
+
 describe("WeatherCard", () => {
-  it("shows the place, the weather now, today, the hours, the days and the sponsor", () => {
+  it("shows the heading and a card for each day", () => {
     const view = mount();
 
-    for (const part of ["Winter Haven", "57°F", "Mostly Cloudy", "62° / 47°", "Sponsored by"]) {
-      expect(view.text()).toContain(part);
-    }
-    for (const { label, temperature } of WEATHER.hours) {
-      expect(view.text()).toContain(`${label}${temperature}°`);
-    }
-    for (const { label, high } of WEATHER.days) {
-      expect(view.text()).toContain(`${label}${high}°`);
-    }
-    expect(view.logo()!.getAttribute("src")).toBe("/media/logo1");
-  });
-
-  it("draws the hour that comes twice on the night the clocks go back", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const view = mount({ ...WEATHER, hours: [hour("1 AM", 51), hour("1 AM", 50)] });
-
-    expect(view.text()).toContain("1 AM51°1 AM50°");
-    expect(error).not.toHaveBeenCalled();
-    error.mockRestore();
+    expect(view.getByRole("img", { name: "Your local forecast" })).toBeDefined();
+    expect(view.days()).toEqual([
+      "Thu74°F / 60°FPartly Cloudy",
+      "Fri76°F / 62°FPartly Cloudy",
+      "Sat76°F / 65°FPartly Cloudy",
+      "Sun75°F / 54°FChance Of Storms",
+    ]);
   });
 
   it("says which unit the temperature is in", () => {
-    expect(mount({ ...WEATHER, unit: "C" }).text()).toContain("57°C");
+    expect(mount({ ...WEATHER, unit: "C" }).days()[0]).toContain("74°C / 60°C");
   });
 
   it.each([
-    ["no high", { high: null, low: 47 }, "Low 47°"],
-    ["no low", { high: 62, low: null }, "High 62°"],
-  ])("draws cleanly with %s for today", (_, today, shown) => {
-    const view = mount({ ...WEATHER, today });
-
-    expect(view.text()).toContain(shown);
-    expect(view.text()).not.toMatch(/null|\//);
-  });
-
-  it("leaves out what it does not know", () => {
-    const view = mount({
-      ...WEATHER,
-      today: { high: null, low: null },
-      hours: [],
-      days: [day("Tue", null)],
-    });
-
-    expect(view.text()).not.toMatch(/null|High|Low/);
-    expect(view.text()).toContain("Tue");
-  });
-
-  it("has no sponsor line without a sponsor", () => {
-    const view = mount(WEATHER, null);
-
-    expect(view.text()).not.toContain("Sponsored by");
-    expect(view.logo()).toBeNull();
-  });
-
-  it("says when the logo has been drawn", () => {
-    const view = mount();
-    expect(view.onLogoDrawn).not.toHaveBeenCalled();
-
-    fireEvent.load(view.logo()!);
-
-    expect(view.onLogoDrawn).toHaveBeenCalled();
-  });
-
-  it("leaves out the sponsor line when the logo cannot be drawn", () => {
-    const view = mount();
-
-    fireEvent.error(view.logo()!);
-
-    expect(view.text()).not.toContain("Sponsored by");
-    expect(view.logo()).toBeNull();
-    expect(view.onLogoDrawn).not.toHaveBeenCalled();
-    expect(view.text()).toContain("57°F");
-  });
-
-  it.each([
-    ["landscape", 1920, 1080],
-    ["portrait", 1080, 1920],
-  ])("lays itself out for a %s window", (layout, width, height) => {
-    vi.stubGlobal("innerWidth", width);
-    vi.stubGlobal("innerHeight", height);
-
-    expect(mount().card().getAttribute("data-layout")).toBe(layout);
+    ["no high", day("Thu", null, 47), "Thu47°FPartly Cloudy"],
+    ["no low", day("Thu", 62, null), "Thu62°FPartly Cloudy"],
+    ["neither", day("Thu", null, null), "ThuPartly Cloudy"],
+  ])("draws a day cleanly with %s", (_, one, shown) => {
+    expect(mount({ ...WEATHER, days: [one] }).days()).toEqual([shown]);
   });
 
   it("draws its own icon for every kind of weather, and for one it does not know", () => {
     const icons = ["sun", "moon", "partly", "cloud", "rain", "storm", "snow", "fog", "hail"];
     const drawn = icons.map((icon) => {
-      const view = mount({
-        ...WEATHER,
-        now: { ...WEATHER.now, icon: icon as WeatherIcon },
-        days: [],
-      });
-      const svg = view.container.querySelector("svg")!.innerHTML;
+      const view = mount({ ...WEATHER, days: [{ ...day("Thu", 70), icon: icon as WeatherIcon }] });
+      const svg = view.container.querySelector("svg[data-icon]")!.innerHTML;
       view.unmount();
       return svg;
     });
 
     expect(drawn.every((svg) => svg !== "")).toBe(true);
     expect(new Set(drawn.slice(0, 8)).size).toBe(8);
+  });
+
+  it("shows a still banner whole, in its space", () => {
+    const view = mount();
+
+    expect(view.img()!.getAttribute("src")).toBe("/media/banner1");
+    expect(view.img()!.style.objectFit).toBe("contain");
+    expect(view.space()!.style.width).toBe("1620px");
+    expect(view.space()!.style.height).toBe("300px");
+    expect(view.video()).toBeNull();
+  });
+
+  it("plays a video banner muted, over and over", () => {
+    const video = mount(WEATHER, VIDEO).video()!;
+
+    expect(video.getAttribute("src")).toBe("/media/banner2");
+    expect(video.muted).toBe(true);
+    expect(video.loop).toBe(true);
+    expect(video.autoplay).toBe(true);
+    expect(video.style.objectFit).toBe("contain");
+  });
+
+  it("has no banner without a sponsor", () => {
+    const view = mount(WEATHER, null);
+
+    expect(view.space()).toBeNull();
+    expect(view.img()).toBeNull();
+    expect(view.video()).toBeNull();
+  });
+
+  it("says when a picture has been drawn", () => {
+    const view = mount();
+    expect(view.onBannerDrawn).not.toHaveBeenCalled();
+
+    fireEvent.load(view.img()!);
+
+    expect(view.onBannerDrawn).toHaveBeenCalled();
+  });
+
+  it("says when a video is playing", () => {
+    const view = mount(WEATHER, VIDEO);
+    expect(view.onBannerDrawn).not.toHaveBeenCalled();
+
+    fireEvent.playing(view.video()!);
+
+    expect(view.onBannerDrawn).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["picture", PICTURE, "img"],
+    ["video", VIDEO, "video"],
+  ])("takes away a %s that cannot be shown, and keeps the forecast", (_, banner, tag) => {
+    const view = mount(WEATHER, banner);
+
+    fireEvent.error(view.container.querySelector(tag)!);
+
+    expect(view.space()).toBeNull();
+    expect(view.onBannerDrawn).not.toHaveBeenCalled();
+    expect(view.days()).toHaveLength(4);
+  });
+
+  it.each([
+    ["a TV", 1920, 1080, "landscape", "1", 4],
+    ["a smaller 16:9 screen", 1280, 720, "landscape", String(2 / 3), 4],
+    // Fitted to the width, with sky above and below.
+    ["a 4:3 screen", 1440, 1080, "landscape", "0.75", 4],
+    ["an upright TV", 1080, 1920, "portrait", "1", 2],
+  ])("fits %s", (_, width, height, layout, scale, columns) => {
+    screen(width, height);
+
+    const view = mount();
+
+    expect(view.card().getAttribute("data-layout")).toBe(layout);
+    expect(view.stage().style.transform).toContain(`scale(${scale})`);
+    expect(view.getByRole("list").style.gridTemplateColumns).toBe(`repeat(${columns}, 1fr)`);
   });
 });

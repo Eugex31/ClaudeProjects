@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 
-import { saveBreakSettings, saveSponsor, setSponsorEnabled } from "@/lib/platform/sponsors";
+import {
+  saveBreakSettings,
+  saveSponsor,
+  setSponsorEnabled,
+  startSponsorUpload,
+} from "@/lib/platform/sponsors";
 
 /**
  * Changes to the sponsors and the break settings. Each library function calls
@@ -12,6 +17,10 @@ async function refreshed<T extends { error?: string }>(change: Promise<T>): Prom
   const result = await change;
   revalidatePath("/admin/breaks");
   return result;
+}
+
+export async function startSponsorUploadAction(sizeBytes: number, contentType: string) {
+  return startSponsorUpload(sizeBytes, contentType);
 }
 
 export async function saveSponsorAction(formData: FormData) {

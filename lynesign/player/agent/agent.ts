@@ -290,14 +290,14 @@ export function createAgent(deps: {
   }
 
   /**
-   * Brings the sponsors' logos and the ads to the card, the small logos first.
+   * Brings the sponsors' banners and the ads to the card, the banners first.
    * The content does not wait for them. The next sync tries again for one that
    * fails.
    */
   async function fetchAsides(s: Session): Promise<void> {
     if (s.fetchingAsides) return;
     s.fetchingAsides = true;
-    await attempt("Downloading the sponsor logos and ads", async () => {
+    await attempt("Downloading the sponsor banners and ads", async () => {
       const files = [
         ...(s.breaks?.sponsors ?? []).map((sponsor) => sponsor.logo),
         ...(s.network?.ads ?? []).map((ad) => ad.media),
@@ -356,7 +356,12 @@ export function createAgent(deps: {
       weather,
       sponsors: sponsors
         .filter(({ logo }) => s.asides.has(logo.mediaId))
-        .map(({ id, logo }) => ({ id, logoUrl: `/media/${logo.mediaId}` })),
+        // A plan saved before there were videos says nothing of it.
+        .map(({ id, logo, video }) => ({
+          id,
+          logoUrl: `/media/${logo.mediaId}`,
+          video: video === true,
+        })),
       ads,
     };
   }

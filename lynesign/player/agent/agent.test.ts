@@ -1337,9 +1337,10 @@ describe("breaks", () => {
   const ACME = "csponsor0000001";
   const BOLT = "csponsor0000002";
 
-  const sponsorOf = (id: string, mediaId: string, sig = 1) => ({
+  const sponsorOf = (id: string, mediaId: string, sig = 1, video = false) => ({
     id,
     name: "Acme Coffee",
+    video,
     logo: { mediaId, url: `http://files.test/${mediaId}?sig=${sig}` },
   });
 
@@ -1366,7 +1367,16 @@ describe("breaks", () => {
           hour("2026-12-26T14:00:00+00:00", 60),
           hour("2026-12-26T15:00:00+00:00", 61),
         ],
-        days: [{ date: "2026-12-26", label: "Sat", high: null, low: 47, icon: "cloud" }],
+        days: [
+          {
+            date: "2026-12-26",
+            label: "Sat",
+            high: 62,
+            low: 47,
+            icon: "cloud",
+            condition: "Mostly Cloudy",
+          },
+        ],
       },
       sponsors,
     };
@@ -1392,18 +1402,17 @@ describe("breaks", () => {
     return parts;
   }
 
-  it("gives the page the weather now, and each logo from the card", async () => {
+  it("gives the page the days, and each banner from the card", async () => {
     const { agent } = await onBreaks();
 
     expect(breaksOf(agent)).toEqual({
       everySeconds: 180,
       seconds: 15,
-      weather: expect.objectContaining({
-        place: "Winter Haven",
-        now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
-        today: { high: null, low: 47 },
-      }),
-      sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}` }],
+      weather: {
+        unit: "F",
+        days: [{ label: "Sat", high: 62, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
+      },
+      sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}`, video: false }],
       ads: [],
     });
   });
@@ -1421,15 +1430,31 @@ describe("breaks", () => {
     }
   });
 
+  it("tells the page which banner is a video", async () => {
+    const { agent } = await onBreaks(plan([sponsorOf(ACME, LOGO, 1, true)]));
+
+    expect(breaksOf(agent)?.sponsors).toEqual([
+      { id: ACME, logoUrl: `/media/${LOGO}`, video: true },
+    ]);
+  });
+
   it("follows the server's time, carried forward on the monotonic clock", async () => {
     const { agent, server } = await startPaired();
-    // The Pi's own clock says 12:00.
-    server.sync = answered(withBreaks(plan()), "2026-12-26T13:05:00.000Z");
+    const breaks = plan();
+    breaks.card.fetchedAt = "2026-12-26T23:30:00.000Z";
+    breaks.card.hours = [
+      hour("2026-12-26T23:00:00+00:00", 57),
+      hour("2026-12-27T00:00:00+00:00", 58),
+    ];
+    breaks.card.days.push({ ...breaks.card.days[0], date: "2026-12-27", label: "Sun" });
+    const labels = () => breaksOf(agent)?.weather?.days.map((day) => day.label);
+    // The Pi's own clock says noon.
+    server.sync = answered(withBreaks(breaks), "2026-12-26T23:45:00.000Z");
     await syncUntil(agent, local(IMG1));
-    expect(breaksOf(agent)?.weather?.now.temperature).toBe(58);
+    expect(labels()).toEqual(["Sat", "Sun"]);
 
-    server.uptime = 3_600_000;
-    expect(breaksOf(agent)?.weather?.now.temperature).toBe(60);
+    server.uptime = 30 * 60_000;
+    expect(labels()).toEqual(["Sun"]);
   });
 
   it("has no breaks once the weather is over 3 hours old and the server is gone", async () => {
@@ -1669,7 +1694,7 @@ describe("breaks", () => {
       expect(breaksOf(agent)).toMatchObject({
         everySeconds: 180,
         seconds: 15,
-        weather: { place: "Winter Haven" },
+        weather: { days: [{ label: "Sat" }] },
         ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}`, everySeconds: 600 }],
       });
     });

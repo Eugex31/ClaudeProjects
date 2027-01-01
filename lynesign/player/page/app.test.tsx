@@ -425,14 +425,10 @@ describe("App", () => {
     everySeconds: 15,
     seconds: 5,
     weather: {
-      place: "Winter Haven",
       unit: "F",
-      now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
-      today: { high: null, low: 47 },
-      hours: [],
       days: [],
     },
-    sponsors: [{ id: "csponsor0000001", logoUrl: "/media/logo1" }],
+    sponsors: [{ id: "csponsor0000001", logoUrl: "/media/logo1", video: false }],
     ads: [],
   };
 

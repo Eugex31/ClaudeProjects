@@ -11,10 +11,15 @@ import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 
 vi.mock("@/app/admin/breaks/actions", () => ({
   saveSponsorAction: vi.fn(async () => ({})),
+  startSponsorUploadAction: vi.fn(async () => ({
+    key: "platform/sponsor-uploads/abc",
+    upload: { url: "http://files.test/put", headers: { "content-type": "video/mp4" } },
+  })),
   setSponsorEnabledAction: vi.fn(async () => ({})),
   saveBreakSettingsAction: vi.fn(async () => ({})),
 }));
@@ -35,14 +40,18 @@ beforeAll(() => {
   );
 });
 
+const put = vi.fn(async () => new Response(null, { status: 200 }));
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("fetch", put);
 });
 
 const acme: SponsorRow = {
   id: "s1",
   name: "Acme Coffee",
-  logoUrl: "http://files.test/a.png",
+  bannerUrl: "http://files.test/a.png",
+  video: false,
   startsOn: "2026-12-01",
   endsOn: "2026-12-31",
   dates: "1 Dec 2026 to 31 Dec 2026",
@@ -75,9 +84,10 @@ const fill = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 /** jsdom lets no script put a file in a file field, so the list is replaced. */
-function pick(size: number) {
-  const logo = new File([new Uint8Array(size)], "logo.png", { type: "image/png" });
-  Object.defineProperty(screen.getByLabelText("Logo"), "files", { value: [logo] });
+function pick(size: number, type = "video/mp4"): File {
+  const banner = new File([new Uint8Array(size)], "banner", { type });
+  Object.defineProperty(screen.getByLabelText("Banner"), "files", { value: [banner] });
+  return banner;
 }
 
 const posted = () => vi.mocked(saveSponsorAction).mock.calls[0][0];
@@ -113,11 +123,21 @@ describe("adding a sponsor", () => {
     fill("Last day", "2026-12-31");
   }
 
-  it("posts the details and closes", async () => {
+  it("uploads the banner, posts the details and closes", async () => {
     await open();
+    const banner = pick(64);
 
     await submit("Save sponsor");
 
+    expect(startSponsorUploadAction).toHaveBeenCalledWith(64, "video/mp4");
+    expect(put).toHaveBeenCalledWith("http://files.test/put", {
+      method: "PUT",
+      headers: { "content-type": "video/mp4" },
+      body: banner,
+    });
+    expect(posted().get("uploadKey")).toBe("platform/sponsor-uploads/abc");
+    // The file itself went to storage, not to the server.
+    expect(posted().has("banner")).toBe(false);
     expect(posted().get("name")).toBe("Acme Coffee");
     expect(posted().get("startsOn")).toBe("2026-12-01");
     expect(posted().get("endsOn")).toBe("2026-12-31");
@@ -142,22 +162,54 @@ describe("adding a sponsor", () => {
     expect(posted().getAll("states")).toEqual(["FL", "GA"]);
   });
 
-  it("does not send a logo over 500 KB", async () => {
+  it.each([
+    [20 * 1024 * 1024 + 1, "video/mp4", "The banner must be 20 MB or smaller."],
+    [64, "image/svg+xml", "The banner must be an MP4 video or a GIF, PNG or JPEG picture."],
+  ])("does not upload %s bytes of %s", async (size, type, error) => {
     await open();
-    pick(500 * 1024 + 1);
+    pick(size, type);
 
     await submit("Save sponsor");
 
-    expect(screen.getByRole("alert").textContent).toBe("The logo must be 500 KB or smaller.");
+    expect(screen.getByRole("alert").textContent).toBe(error);
+    expect(startSponsorUploadAction).not.toHaveBeenCalled();
+    expect(saveSponsorAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["storage refuses it", () => put.mockResolvedValueOnce(new Response(null, { status: 403 }))],
+    ["the network drops", () => put.mockRejectedValueOnce(new Error("offline"))],
+  ])("saves nothing when %s", async (_, fail) => {
+    fail();
+    await open();
+    pick(64);
+
+    await submit("Save sponsor");
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The banner could not be uploaded. Try again.",
+    );
+    expect(saveSponsorAction).not.toHaveBeenCalled();
+  });
+
+  it("shows why there is nowhere to put it", async () => {
+    vi.mocked(startSponsorUploadAction).mockResolvedValueOnce({ error: "The file is empty." });
+    await open();
+    pick(64);
+
+    await submit("Save sponsor");
+
+    expect(screen.getByRole("alert").textContent).toBe("The file is empty.");
+    expect(put).not.toHaveBeenCalled();
     expect(saveSponsorAction).not.toHaveBeenCalled();
   });
 
   it("stays open with the server's refusal, and forgets it once closed", async () => {
-    vi.mocked(saveSponsorAction).mockResolvedValueOnce({ error: "Choose a logo." });
+    vi.mocked(saveSponsorAction).mockResolvedValueOnce({ error: "Choose a banner." });
     await open();
 
     await submit("Save sponsor");
-    expect(screen.getByRole("alert").textContent).toBe("Choose a logo.");
+    expect(screen.getByRole("alert").textContent).toBe("Choose a banner.");
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Acme Coffee");
 
     await act(async () => {
@@ -168,30 +220,33 @@ describe("adding a sponsor", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("");
   });
 
-  it("takes PNG and JPEG logos, and needs one", async () => {
+  it("takes a video or a picture as the banner, and needs one", async () => {
     await open();
 
-    const logo = screen.getByLabelText<HTMLInputElement>("Logo");
-    expect(logo.accept).toBe("image/png,image/jpeg");
-    expect(logo.required).toBe(true);
+    const banner = screen.getByLabelText<HTMLInputElement>("Banner");
+    expect(banner.accept).toBe("video/mp4,image/gif,image/png,image/jpeg");
+    expect(banner.required).toBe(true);
+    expect(screen.getByText(/Best size 1620 x 300/)).toBeDefined();
   });
 });
 
 describe("editing a sponsor", () => {
-  it("is filled in, needs no new logo and posts the id", async () => {
+  it("is filled in, needs no new banner and posts the id", async () => {
     render(<SponsorDialog sponsor={acme} />);
     await click("Edit Acme Coffee");
 
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Acme Coffee");
-    expect(screen.getByLabelText<HTMLInputElement>("Logo").required).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("Banner").required).toBe(false);
     expect(screen.getByRole("checkbox", { name: "Florida" }).getAttribute("aria-checked")).toBe(
       "true",
     );
     await submit("Save sponsor");
 
     expect(posted().get("id")).toBe("s1");
-    // With no file chosen the field is not sent, so the logo is kept.
-    expect(posted().has("logo")).toBe(false);
+    // With no file chosen nothing is uploaded, so the banner is kept.
+    expect(startSponsorUploadAction).not.toHaveBeenCalled();
+    expect(posted().has("banner")).toBe(false);
+    expect(posted().has("uploadKey")).toBe(false);
     expect(posted().get("startsOn")).toBe("2026-12-01");
     expect(posted().get("endsOn")).toBe("2026-12-31");
     expect(posted().get("where")).toBe("states");

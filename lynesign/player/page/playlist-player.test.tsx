@@ -528,14 +528,10 @@ describe("breaks", () => {
     everySeconds,
     seconds: 15,
     weather: {
-      place: "Winter Haven",
       unit: "F",
-      now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
-      today: { high: 62, low: 47 },
-      hours: [],
-      days: [],
+      days: [{ label: "Mon", high: 57, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
     },
-    sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}` })),
+    sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}`, video: false })),
     ads: [],
   });
   const items = [image("a", 100), image("b", 100)];
@@ -646,7 +642,7 @@ describe("breaks", () => {
     advance(10_000);
 
     const changed = breaks(["bolt"]);
-    changed.weather!.now.temperature = 58;
+    changed.weather!.days[0].high = 58;
     player.update(items, true, { ...changed, seconds: 60 });
 
     expect(player.card()!.textContent).toContain("58°F");
@@ -695,12 +691,12 @@ describe("breaks", () => {
     expect(third.src()).toBe("/media/bolt");
   });
 
-  it("shows the weather with no sponsor line, and records nothing, with no sponsor", () => {
+  it("shows the weather with no banner, and records nothing, with no sponsor", () => {
     const player = mount(items, true, breaks([]));
     show(player);
     show(player);
 
-    expect(player.card()!.textContent).not.toContain("Sponsored by");
+    expect(player.img()).toBeNull();
     advance(15_000);
     expect(player.src()).toBe("/media/a");
     expect(player.onBreakShown).not.toHaveBeenCalled();
@@ -750,14 +746,7 @@ describe("network ads", () => {
     url: `/media/${id}`,
     everySeconds,
   });
-  const weather: PlayerBreaks["weather"] = {
-    place: "Winter Haven",
-    unit: "F",
-    now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
-    today: { high: 62, low: 47 },
-    hours: [],
-    days: [],
-  };
+  const weather: PlayerBreaks["weather"] = { unit: "F", days: [] };
   const withAds = (ads: Ad[], withWeather = true): PlayerBreaks => ({
     everySeconds: 10,
     seconds: 15,

@@ -4,7 +4,8 @@
  * Every other export calls `requirePlatform` before it touches the database.
  * Their arguments arrive through server actions, so none is trusted to have its
  * declared type. The breaks a sponsor was shown in are counted here and written
- * by the player events route.
+ * by the player events route. A sponsor's banner is kept in `logoId` and
+ * `logoKey`, and the key ends in `.mp4` when it is a video.
  */
 
 import { randomUUID } from "node:crypto";
@@ -13,13 +14,14 @@ import { prisma } from "@/lib/db/root";
 import { requirePlatform } from "@/lib/auth/context";
 import { logger } from "@/lib/logging";
 import { imageSize } from "@/lib/media/image-size";
-import { storage } from "@/lib/storage";
+import { readObject, storage } from "@/lib/storage";
 import {
+  BANNER_UPLOAD_KEY,
+  bannerFileError,
   breakSettingsSchema,
-  LOGO_TOO_BIG,
-  MAX_LOGO_BYTES,
-  MAX_LOGO_PIXELS,
+  MAX_BANNER_PIXELS,
   sponsorSchema,
+  WRONG_BANNER,
 } from "@/lib/validation/breaks";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,11 +29,19 @@ const SETTINGS_ID = "platform";
 const DEFAULT_SETTINGS = { everyMinutes: 3, seconds: 15 };
 
 const NOT_FOUND = "That sponsor no longer exists.";
+const NOT_UPLOADED = "The upload is not there. Try again.";
 
-/** The kinds of logo taken, each known by the bytes it starts with. */
-const LOGO_TYPES = [
-  { contentType: "image/png", ext: "png", head: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
-  { contentType: "image/jpeg", ext: "jpg", head: [0xff, 0xd8, 0xff] },
+const newId = () => randomUUID().replaceAll("-", "");
+const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+
+/** The kinds of banner taken, each known by the bytes at `at`, whatever it was called. */
+const BANNER_FILES = [
+  { contentType: "image/png", ext: "png", at: 0, head: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  { contentType: "image/jpeg", ext: "jpg", at: 0, head: [0xff, 0xd8, 0xff] },
+  { contentType: "image/gif", ext: "gif", at: 0, head: ascii("GIF87a") },
+  { contentType: "image/gif", ext: "gif", at: 0, head: ascii("GIF89a") },
+  // "ftyp", after the box's length.
+  { contentType: "video/mp4", ext: "mp4", at: 4, head: ascii("ftyp") },
 ];
 
 /** A platform entry, attached to no organization. */
@@ -136,47 +146,95 @@ export async function sponsorCounts(
   }));
 }
 
+/** Where the browser puts a banner, before the sponsor is saved. */
+export async function startSponsorUpload(
+  sizeBytes: number,
+  contentType: string,
+): Promise<
+  { key: string; upload: { url: string; headers: Record<string, string> } } | { error: string }
+> {
+  await requirePlatform("breaks.manage");
+  const refused = bannerFileError(sizeBytes, contentType);
+  if (refused) return { error: refused };
+  const key = `platform/sponsor-uploads/${newId()}`;
+  const { url, headers } = await storage.createUploadUrl(key, contentType, sizeBytes);
+  return { key, upload: { url, headers } };
+}
+
 /**
- * Stores an uploaded logo under an id of its own, or says why it is refused. The
- * type and size are read from the file's own bytes, whatever its name or
- * declared type.
+ * Copies an upload to a key of its own, which no upload link reaches, judged by
+ * its own bytes; or says why it is refused.
  */
-async function storeLogo(
-  file: File,
+async function takeBanner(
+  key: string,
 ): Promise<{ error: string } | { logoId: string; logoKey: string }> {
+  const head = await storage.headObject(key);
+  if (!head) return { error: NOT_UPLOADED };
   // Checked before the file is read into memory.
-  if (file.size > MAX_LOGO_BYTES) return { error: LOGO_TOO_BIG };
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const type = LOGO_TYPES.find(({ head }) => head.every((byte, i) => bytes[i] === byte));
-  if (!type) return { error: "The logo must be a PNG or JPEG image." };
-  const size = imageSize(bytes);
-  if (!size) {
-    return { error: "The logo's size could not be read. Save it again as a PNG or JPEG." };
-  }
-  if (Math.max(size.width, size.height) > MAX_LOGO_PIXELS) {
-    return { error: `The logo must be ${MAX_LOGO_PIXELS} pixels or smaller on each side.` };
+  const tooBig = bannerFileError(head.sizeBytes, "video/mp4");
+  if (tooBig) return { error: tooBig };
+  const bytes = await readObject(key);
+  if (!bytes) return { error: NOT_UPLOADED };
+
+  const type = BANNER_FILES.find((t) => t.head.every((byte, i) => bytes[t.at + i] === byte));
+  if (!type) return { error: WRONG_BANNER };
+  const refused = bannerFileError(bytes.length, type.contentType);
+  if (refused) return { error: refused };
+  if (type.contentType !== "video/mp4") {
+    const size = imageSize(bytes);
+    if (!size) return { error: "The picture's size could not be read. Save it again." };
+    if (Math.max(size.width, size.height) > MAX_BANNER_PIXELS) {
+      return { error: `A picture must be ${MAX_BANNER_PIXELS} pixels or smaller on each side.` };
+    }
   }
 
-  const logoId = randomUUID().replaceAll("-", "");
+  const logoId = newId();
   const logoKey = `platform/sponsors/${logoId}.${type.ext}`;
   try {
     await storage.putObject(logoKey, bytes, type.contentType);
   } catch (err) {
-    logger.error({ err, logoKey }, "sponsor logo upload failed");
-    return { error: "The logo could not be uploaded. Try again." };
+    logger.error({ err, logoKey }, "sponsor banner upload failed");
+    return { error: "The banner could not be uploaded. Try again." };
   }
   return { logoId, logoKey };
 }
 
+/** A file left behind costs space and nothing else, so it never fails a request. */
+async function discard(key: string): Promise<void> {
+  try {
+    await storage.deleteObject(key);
+  } catch (err) {
+    logger.error({ err, key }, "sponsor upload not deleted");
+  }
+}
+
 /**
- * Adds a sponsor, or with an `id` field saves over one. Fields: `name`, `logo`
- * (needed when new, kept when left empty), `startsOn`, `endsOn`, `where`
- * ("everywhere" or "states") and any number of `states`.
+ * Adds a sponsor, or with an `id` field saves over one. Fields: `name`,
+ * `uploadKey` (a banner put there after `startSponsorUpload`: needed when new,
+ * the old one kept without it), `startsOn`, `endsOn`, `where` ("everywhere" or
+ * "states") and any number of `states`. The upload is removed, whether the
+ * sponsor is saved or refused.
  */
 export async function saveSponsor(formData: FormData): Promise<{ error?: string }> {
   const caller = await requirePlatform("breaks.manage");
   if (!(formData instanceof FormData)) return { error: "Check the sponsor's details." };
 
+  const uploadKey = formData.get("uploadKey") || null;
+  if (uploadKey !== null && (typeof uploadKey !== "string" || !BANNER_UPLOAD_KEY.test(uploadKey))) {
+    return { error: NOT_UPLOADED };
+  }
+  try {
+    return await save(caller.id, formData, uploadKey);
+  } finally {
+    if (uploadKey !== null) await discard(uploadKey);
+  }
+}
+
+async function save(
+  actorId: string,
+  formData: FormData,
+  uploadKey: string | null,
+): Promise<{ error?: string }> {
   const parsed = sponsorSchema.safeParse({
     name: formData.get("name"),
     startsOn: formData.get("startsOn"),
@@ -198,14 +256,11 @@ export async function saveSponsor(formData: FormData): Promise<{ error?: string 
     if (!found) return { error: NOT_FOUND };
   }
 
-  const file = formData.get("logo");
-  // A file field nothing was chosen for posts an empty file with no name.
-  const chosen = typeof file !== "string" && file !== null && (file.size > 0 || file.name !== "");
-  let logo: { logoId: string; logoKey: string } | undefined;
-  if (chosen) {
-    const stored = await storeLogo(file);
-    if ("error" in stored) return stored;
-    logo = stored;
+  let banner: { logoId: string; logoKey: string } | undefined;
+  if (uploadKey !== null) {
+    const taken = await takeBanner(uploadKey);
+    if ("error" in taken) return taken;
+    banner = taken;
   }
 
   const details = {
@@ -214,21 +269,21 @@ export async function saveSponsor(formData: FormData): Promise<{ error?: string 
     endsOn: new Date(`${endsOn}T00:00:00Z`),
     states,
   };
-  const metadata = { name, startsOn, endsOn, states, ...(logo && { logoId: logo.logoId }) };
+  const metadata = { name, startsOn, endsOn, states, ...(banner && { logoId: banner.logoId }) };
 
   if (typeof id === "string") {
     await prisma.$transaction(async (tx) => {
-      await tx.sponsor.update({ where: { id }, data: { ...details, ...logo } });
-      await record(tx, caller.id, "sponsor.update", "Sponsor", id, metadata);
+      await tx.sponsor.update({ where: { id }, data: { ...details, ...banner } });
+      await record(tx, actorId, "sponsor.update", "Sponsor", id, metadata);
     });
     return {};
   }
 
-  if (!logo) return { error: "Choose a logo." };
-  const added = { ...details, ...logo };
+  if (!banner) return { error: "Choose a banner." };
+  const added = { ...details, ...banner };
   await prisma.$transaction(async (tx) => {
     const created = await tx.sponsor.create({ data: added });
-    await record(tx, caller.id, "sponsor.create", "Sponsor", created.id, metadata);
+    await record(tx, actorId, "sponsor.create", "Sponsor", created.id, metadata);
   });
   return {};
 }

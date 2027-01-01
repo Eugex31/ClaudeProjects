@@ -44,6 +44,7 @@ beforeEach(async () => {
   await mkdir(join(dir, "page", "assets"), { recursive: true });
   await writeFile(join(dir, "page", "index.html"), "<!doctype html><title>Player</title>");
   await writeFile(join(dir, "page", "assets", "app.js"), "export {};");
+  await writeFile(join(dir, "page", "assets", "sky.jpg"), "sky");
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   handles.length = 0;
 });
@@ -394,6 +395,9 @@ describe("page", () => {
     expect(page.headers["content-type"]).toBe("text/html; charset=utf-8");
     const script = await send("/assets/app.js");
     expect(script.headers["content-type"]).toBe("text/javascript; charset=utf-8");
+    // The weather card's sky.
+    const picture = await send("/assets/sky.jpg");
+    expect(picture.headers["content-type"]).toBe("image/jpeg");
     expect(await send("/", { method: "HEAD" })).toMatchObject({ status: 200, body: "" });
     expect((await send("/assets")).status).toBe(404);
     expect((await send("/missing.js")).status).toBe(404);

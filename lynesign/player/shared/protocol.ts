@@ -78,8 +78,8 @@ export type PlayerBreaks = {
   seconds: number;
   /** Null where there is no weather to show. */
   weather: WeatherView | null;
-  /** Those whose logo is on the card, in the order they take turns. */
-  sponsors: { id: string; logoUrl: string }[];
+  /** Those whose banner is on the card, in the order they take turns. */
+  sponsors: { id: string; logoUrl: string; video: boolean }[];
   /** Those whose file is on the card and whose last day is not past, in the order to show those equally due. */
   ads: PlayerAd[];
 };

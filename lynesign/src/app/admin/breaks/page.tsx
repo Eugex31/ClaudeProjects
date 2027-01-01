@@ -28,7 +28,8 @@ export default async function AdminBreaksPage() {
   const rows = await Promise.all(
     sponsors.map(async ({ logoKey, startsOn, endsOn, ...sponsor }) => ({
       ...sponsor,
-      logoUrl: await storage.createDownloadUrl(logoKey, 3600),
+      bannerUrl: await storage.createDownloadUrl(logoKey, 3600),
+      video: logoKey.endsWith(".mp4"),
       startsOn: dayOf(startsOn),
       endsOn: dayOf(endsOn),
       dates: `${shown(dayOf(startsOn))} to ${shown(dayOf(endsOn))}`,
