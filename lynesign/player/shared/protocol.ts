@@ -69,14 +69,22 @@ export type NoDisplayNote = {
   uptime: number;
 };
 
-/** A break as the page is to show it now. */
+/**
+ * The breaks as the page is to show them now: the weather, network ads, or both,
+ * which then take turns.
+ */
 export type PlayerBreaks = {
   everySeconds: number;
   seconds: number;
-  weather: WeatherView;
+  /** Null where there is no weather to show. */
+  weather: WeatherView | null;
   /** Those whose logo is on the card, in the order they take turns. */
   sponsors: { id: string; logoUrl: string }[];
+  /** Those whose file is on the card and whose last day is not past, in turn order. */
+  ads: PlayerAd[];
 };
+
+export type PlayerAd = { id: string; kind: "IMAGE" | "VIDEO"; url: string };
 
 /** What the server answers to a sync, as far as the player uses it. */
 export type SyncResponse = {
@@ -92,6 +100,8 @@ export type SyncResponse = {
    * not cost the screen its content.
    */
   breaks?: unknown;
+  /** A `NetworkPlan`, or null. Checked apart, as `breaks` is. */
+  network?: unknown;
   /** `ScreenHours`, or null to stay on. Checked apart, as `breaks` is. */
   hours?: unknown;
 };
@@ -105,6 +115,8 @@ export type AiredReport = {
   mediaAssetId: string | null;
   /** Set for a break that showed a sponsor, which has no media asset. */
   sponsorId?: string;
+  /** Set for a showing of a network campaign, which has no media asset either. */
+  adId?: string;
   startedAt: string;
   durationSeconds: number;
 };

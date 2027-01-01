@@ -5,7 +5,7 @@
 import type { Screen } from "@prisma/client";
 import { forOrg } from "@/lib/db/tenant";
 import { logger } from "@/lib/logging";
-import { US_STATES } from "@/lib/places/us-states";
+import { stateCode } from "@/lib/places/us-states";
 import { activeSponsors, breakSettings } from "@/lib/platform/sponsors";
 import { DOWNLOAD_URL_TTL_SECONDS } from "@/lib/player/manifest";
 import { zonedNow } from "@/lib/player/schedule";
@@ -32,8 +32,7 @@ export async function breakPlanFor(
     const weather = await weatherFor(location, now);
     if (!weather) return null;
 
-    const region = location.region?.trim().toUpperCase();
-    const state = US_STATES.find((s) => s.code === region)?.code ?? null;
+    const state = stateCode(location.region);
     // A sponsor's first and last day are days where the screen is.
     const [settings, sponsors] = await Promise.all([
       breakSettings(),

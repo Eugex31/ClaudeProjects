@@ -99,6 +99,12 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    first.
  *  - `src/lib/platform/exports.ts` -- the Admin's CSV reports of Pis, outages
  *    and sponsor plays, read only; each calls `requirePlatform()` first.
+ *  - `src/lib/network/plan.ts` -- the global `NetworkCampaign` table, read for a
+ *    screen that is syncing.
+ *  - `src/lib/platform/network.ts` -- the same table, for the Admin's Network
+ *    campaigns page; every function calls `requirePlatform()` first.
+ *  - `src/lib/player/screen-zone.ts` -- the global forecast table, for the time
+ *    zone of a location.
  *  - `src/lib/places/backfill.ts` -- the list of organizations, for a one time
  *    update of their locations, which goes through `forOrg`.
  *  - `src/lib/platform/tvs.ts` -- the global `Tv` table and its platform audit

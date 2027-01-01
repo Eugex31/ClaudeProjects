@@ -9,16 +9,15 @@ import {
   saveSponsorAction,
   setSponsorEnabledAction,
 } from "@/app/admin/breaks/actions";
-import { US_STATES } from "@/lib/places/us-states";
 import {
   BREAK_SECONDS,
   EVERY_MINUTES,
   LOGO_TOO_BIG,
   MAX_LOGO_BYTES,
 } from "@/lib/validation/breaks";
+import { StatesPicker } from "@/components/app/states-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -251,26 +250,7 @@ function SponsorForm({ sponsor, onSaved }: { sponsor?: SponsorRow; onSaved: () =
         </Select>
       </div>
 
-      {where === "states" ? (
-        <fieldset className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-input p-2">
-          <legend className="sr-only">States</legend>
-          {US_STATES.map((state) => (
-            <label key={state.code} className="relative flex items-center gap-2">
-              <Checkbox
-                checked={states.includes(state.code)}
-                onCheckedChange={(checked) =>
-                  setStates((chosen) =>
-                    checked === true
-                      ? [...chosen, state.code]
-                      : chosen.filter((code) => code !== state.code),
-                  )
-                }
-              />
-              {state.name}
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
+      {where === "states" ? <StatesPicker chosen={states} onChange={setStates} /> : null}
 
       <DialogFooter showCloseButton>
         <Button type="submit" disabled={pending}>

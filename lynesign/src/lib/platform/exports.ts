@@ -1,6 +1,6 @@
 /**
- * The team's reports: its Pis, their outages and the sponsors' plays. Each is
- * for whoever may see the page it is downloaded from. Times are where the screen
+ * The team's reports: its Pis, their outages, the sponsors' plays and the network
+ * campaigns' plays. Each is for whoever may see the page it is downloaded from. Times are where the screen
  * is, and in UTC for a Pi with none.
  */
 
@@ -194,6 +194,59 @@ export async function sponsorReport(
   return {
     filename: `lynesign-sponsor-plays-${fromDay}-to-${toDay}.csv`,
     headers: ["Sponsor", "Date", "Organization", "Location", "Screen", "Plays", "Seconds"],
+    rows,
+  };
+}
+
+/** How often each network campaign was shown, by day and screen. */
+export async function networkReport(
+  fromParam: string | null,
+  toParam: string | null,
+): Promise<Report> {
+  await requirePlatform("network.manage");
+  const { fromDay, toDay } = reportRange(fromParam, toParam, await latestDayAnywhere());
+  // By the names kept with each showing: where it was shown, whatever the screen
+  // is called or where it is now.
+  const counts = await prisma.networkPlay.groupBy({
+    by: ["campaignId", "day", "screenId", "customer", "location", "screen"],
+    where: { day: { gte: new Date(fromDay), lte: new Date(toDay) } },
+    _count: { _all: true },
+    _sum: { durationSeconds: true },
+  });
+  const campaigns = await prisma.networkCampaign.findMany({
+    select: { id: true, name: true, advertiser: true },
+  });
+  const campaignById = new Map(campaigns.map((c) => [c.id, c]));
+
+  const rows = counts
+    .map((count) => [
+      count.day.toISOString().slice(0, 10),
+      campaignById.get(count.campaignId)?.name ?? null,
+      campaignById.get(count.campaignId)?.advertiser ?? null,
+      count.customer,
+      count.location,
+      count.screen,
+      count._count._all,
+      count._sum.durationSeconds ?? 0,
+    ])
+    // By day, then as the row reads.
+    .sort(
+      (a, b) =>
+        String(a[0]).localeCompare(String(b[0])) || a.join("\n").localeCompare(b.join("\n")),
+    );
+
+  return {
+    filename: `lynesign-network-plays-${fromDay}-to-${toDay}.csv`,
+    headers: [
+      "Date",
+      "Campaign",
+      "Advertiser",
+      "Organization",
+      "Location",
+      "Screen",
+      "Plays",
+      "Seconds",
+    ],
     rows,
   };
 }

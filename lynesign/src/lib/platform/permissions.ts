@@ -16,6 +16,7 @@ export type PlatformPermission =
   | "org.suspend"
   | "team.manage"
   | "breaks.manage"
+  | "network.manage"
   | "devices.view"
   | "devices.manage"
   | "releases.publish";
@@ -34,6 +35,7 @@ const ALLOWED: Record<PlatformPermission, PlatformRole[]> = {
   "org.suspend": MANAGERS_UP,
   "team.manage": OWNERS,
   "breaks.manage": MANAGERS_UP,
+  "network.manage": MANAGERS_UP,
   "devices.view": EVERYONE,
   "devices.manage": MANAGERS_UP,
   "releases.publish": OWNERS,

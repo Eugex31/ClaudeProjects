@@ -51,6 +51,12 @@ const RAW_PRISMA_ALLOWED = [
   // The team's CSV reports: every Pi, outage and sponsor play, read only, after
   // `requirePlatform()`.
   "src/lib/platform/exports.ts",
+  // The network campaigns for a screen being synced: a global table, read only.
+  "src/lib/network/plan.ts",
+  // The same campaigns, changed only after `requirePlatform()`.
+  "src/lib/platform/network.ts",
+  // A location's forecast zone, from the global forecast table.
+  "src/lib/player/screen-zone.ts",
   // Places the locations of every organization once; each row is read and
   // written through forOrg, only the list of organizations is unscoped.
   "src/lib/places/backfill.ts",

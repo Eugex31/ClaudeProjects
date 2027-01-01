@@ -1,47 +1,73 @@
 /**
- * The breaks a screen says it showed with a sponsor on them, as the rows to keep.
+ * The breaks a screen says it showed with a sponsor on them, and its showings of
+ * network campaigns, as the rows to keep.
  */
 
 import type { Screen } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 import { zonedNow } from "@/lib/player/schedule";
+import { locationTimeZone } from "@/lib/player/screen-zone";
 import type { PlaybackEventInput } from "@/lib/validation/analytics";
-import { forecastKey } from "@/lib/weather/cache";
 
-/** The zone, if it is one that dates can be read in. */
-function usable(timeZone: string | null | undefined): string | null {
-  if (!timeZone) return null;
-  try {
-    zonedNow(new Date(), timeZone);
-    return timeZone;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The time zone a screen's days are counted in: the one its forecast gave, else
- * its location's, else UTC. A location's zone is free text and may be no zone.
- */
 async function timeZoneOf(
   screen: Pick<Screen, "organizationId" | "locationId">,
 ): Promise<string> {
   const location = await forOrg(screen.organizationId).location.findUnique({
     where: { id: screen.locationId },
   });
-  if (!location) return "UTC";
+  return location ? locationTimeZone(location) : "UTC";
+}
 
-  const { latitude, longitude, matchedPlace } = location;
-  const forecast =
-    matchedPlace && latitude !== null && longitude !== null
-      ? await prisma.weatherForecast.findUnique({
-          where: { key: forecastKey(latitude, longitude) },
-          select: { timeZone: true },
-        })
-      : null;
+/** The names a showing is kept under, and the zone its day is read in. */
+async function placeOf(screen: Pick<Screen, "organizationId" | "locationId">) {
+  const [location, organization] = await Promise.all([
+    forOrg(screen.organizationId).location.findUnique({ where: { id: screen.locationId } }),
+    prisma.organization.findUnique({
+      where: { id: screen.organizationId },
+      select: { name: true },
+    }),
+  ]);
+  return {
+    customer: organization?.name ?? "",
+    location: location?.name ?? "",
+    timeZone: location ? await locationTimeZone(location) : "UTC",
+  };
+}
 
-  return usable(forecast?.timeZone) ?? usable(location.timeZone) ?? "UTC";
+/**
+ * A `NetworkPlay` row for each event that names a network campaign there is. One
+ * switched off or ended since still counts, as a sponsor does.
+ */
+export async function networkPlayRows(
+  screen: Pick<Screen, "id" | "organizationId" | "locationId" | "name">,
+  events: PlaybackEventInput[],
+) {
+  const ids = [...new Set(events.flatMap((e) => e.adId ?? []))];
+  if (ids.length === 0) return [];
+
+  const campaigns = await prisma.networkCampaign.findMany({
+    where: { id: { in: ids } },
+    select: { id: true },
+  });
+  const known = new Set(campaigns.map((campaign) => campaign.id));
+  const { customer, location, timeZone } = await placeOf(screen);
+
+  return events.flatMap(({ id, adId, airedAt, durationSeconds }) => {
+    if (!adId || !known.has(adId)) return [];
+    const at = new Date(airedAt);
+    return {
+      id,
+      campaignId: adId,
+      screenId: screen.id,
+      customer,
+      location,
+      screen: screen.name,
+      day: new Date(`${zonedNow(at, timeZone).date}T00:00:00Z`),
+      airedAt: at,
+      durationSeconds,
+    };
+  });
 }
 
 /**

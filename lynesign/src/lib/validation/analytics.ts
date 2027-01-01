@@ -16,8 +16,9 @@ const eventId = z.string().min(1).max(64);
 const screenId = z.string().cuid();
 const contentId = z.string().cuid().nullish();
 // A "break" record is a break that showed a sponsor: it names the sponsor and no
-// content.
-const eventSource = z.enum(["playlist", "campaign", "schedule", "canvas", "break"]);
+// content. A "network" record is a showing of a network campaign: it names that
+// (`adId`) and no content.
+const eventSource = z.enum(["playlist", "campaign", "schedule", "canvas", "break", "network"]);
 const isoDateTime = z.string().datetime();
 const duration = z.number().int().min(0).max(86400);
 
@@ -30,6 +31,7 @@ export const playbackEventSchema = z.object({
   scheduleRuleId: contentId,
   canvasId: contentId,
   sponsorId: contentId,
+  adId: contentId,
   source: eventSource,
   airedAt: isoDateTime,
   durationSeconds: duration,

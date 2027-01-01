@@ -1,14 +1,21 @@
 import { csvResponse } from "@/lib/csv";
-import { deviceReport, outageReport, sponsorReport, type Report } from "@/lib/platform/exports";
+import {
+  deviceReport,
+  networkReport,
+  outageReport,
+  sponsorReport,
+  type Report,
+} from "@/lib/platform/exports";
 
 const REPORTS: Record<string, (from: string | null, to: string | null) => Promise<Report>> = {
   devices: () => deviceReport(),
   outages: outageReport,
   sponsors: sponsorReport,
+  network: networkReport,
 };
 
 /**
- * `GET /api/admin/export/{devices|outages|sponsors}?from&to` -- the team's CSV
+ * `GET /api/admin/export/{devices|outages|sponsors|network}?from&to` -- the team's CSV
  * reports. Each report checks who is asking before it reads anything.
  */
 export async function GET(

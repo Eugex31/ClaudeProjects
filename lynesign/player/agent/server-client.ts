@@ -5,6 +5,8 @@
 
 import type { BreakPlan } from "../../src/lib/breaks/types";
 import type { CheckInReply, DeviceReport, EnrolReply } from "../../src/lib/devices/types";
+import type { NetworkPlan } from "../../src/lib/network/types";
+import { zonedNow } from "../../src/lib/player/schedule";
 import type { Heartbeat } from "../../src/lib/validation/heartbeat";
 import type { AiredEvent, SyncResponse } from "../shared/protocol";
 import { MEDIA_ID } from "./media";
@@ -157,6 +159,49 @@ export function isBreakPlan(value: unknown): value is BreakPlan {
     isWeatherCard(value.card) &&
     Array.isArray(value.sponsors) &&
     value.sponsors.every(isSponsor)
+  );
+}
+
+/**
+ * Whether the network campaigns of a sync answer can be shown and recorded.
+ * Checks every field the player reads.
+ */
+export function isNetworkPlan(value: unknown): value is NetworkPlan {
+  return (
+    isRecord(value) &&
+    isZone(value.timeZone) &&
+    typeof value.everySeconds === "number" &&
+    value.everySeconds >= 1 &&
+    typeof value.seconds === "number" &&
+    value.seconds >= 1 &&
+    value.seconds <= MAX_BREAK_SECONDS &&
+    Array.isArray(value.ads) &&
+    value.ads.every(isAd)
+  );
+}
+
+function isZone(value: unknown): boolean {
+  if (typeof value !== "string" || value === "") return false;
+  try {
+    zonedNow(new Date(), value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isAd(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.media)) return false;
+  const { mediaId, url } = value.media;
+  return (
+    typeof value.id === "string" &&
+    RECORD_ID.test(value.id) &&
+    (value.kind === "IMAGE" || value.kind === "VIDEO") &&
+    typeof value.lastDay === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.lastDay) &&
+    typeof mediaId === "string" &&
+    MEDIA_ID.test(mediaId) &&
+    typeof url === "string"
   );
 }
 

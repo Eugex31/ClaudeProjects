@@ -2,14 +2,15 @@
 // started with for the whole of its turn, so a file that finishes downloading or
 // a renewed link never starts it over. An item that cannot be played loses its
 // turn and gets another one on the next round. When a break is due, it goes
-// between two items: an item is never cut short for one.
+// between two items: an item is never cut short for one. A break is the weather
+// or a network ad, which take turns when there are both.
 
 import * as React from "react";
 
 import { useReleaseVideo } from "../../src/components/player/use-release-video";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import type { WeatherView } from "../../src/lib/weather/types";
-import type { PlayerBreaks } from "../shared/protocol";
+import type { PlayerAd, PlayerBreaks } from "../shared/protocol";
 import { WeatherCard } from "./weather-card";
 
 /** Seconds for a picture or web page whose duration is not positive. */
@@ -18,6 +19,8 @@ const MIN_STILL_SECONDS = 3;
 const STALL_MS = 30_000;
 /** The pause after a whole round in which nothing could be played. */
 const RETRY_ROUND_MS = 10_000;
+/** The longest a video ad plays. */
+const MAX_AD_VIDEO_SECONDS = 60;
 
 const FILL: React.CSSProperties = {
   display: "block",
@@ -83,6 +86,8 @@ export interface PlaylistPlayerProps {
   breaks: PlayerBreaks | null;
   /** Called each time a break has had a sponsor's logo on screen. */
   onBreakShown: (sponsorId: string, startedAt: Date, seconds: number) => void;
+  /** Called each time a network ad has been on screen. */
+  onAdShown: (adId: string, startedAt: Date, seconds: number) => void;
   /** Outlives this player, which is replaced when the content changes. */
   breakLogRef: React.RefObject<BreakLog>;
 }
@@ -96,10 +101,18 @@ export type BreakLog = {
   last: number | null;
   /** How many breaks have had a sponsor, which says whose turn it is. */
   turns: number;
+  /** How many breaks have been an ad, which says which ad's turn it is. */
+  ads: number;
+  /** Whether the next break is an ad's turn, the last one having been the weather. */
+  adNext: boolean;
 };
 
-/** A break on screen, with what it had when it began. */
-type Pause = { seconds: number; sponsor: PlayerBreaks["sponsors"][number] | null };
+/** A break on screen, with what it had when it began: an ad, or else the weather. */
+type Pause = {
+  seconds: number;
+  ad: PlayerAd | null;
+  sponsor: PlayerBreaks["sponsors"][number] | null;
+};
 
 type Turn = {
   /** Counts up, so that every turn gets elements of its own. */
@@ -129,6 +142,7 @@ export function PlaylistPlayer({
   onShown,
   breaks,
   onBreakShown,
+  onAdShown,
   breakLogRef,
 }: PlaylistPlayerProps): React.JSX.Element {
   const [turn, setTurn] = React.useState(FIRST_TURN);
@@ -175,9 +189,12 @@ export function PlaylistPlayer({
     if (performance.now() - log.last < breaks.everySeconds * 1000) return null;
     // Counts from here too, in case a change of content cuts this one short.
     log.last = performance.now();
-    const { sponsors } = breaks;
+    const { seconds, weather, sponsors, ads } = breaks;
+    const isAd = ads.length > 0 && (!weather || log.adNext);
+    log.adNext = !isAd;
+    if (isAd) return { seconds, ad: ads[log.ads++ % ads.length], sponsor: null };
     const sponsor = sponsors.length > 0 ? sponsors[log.turns++ % sponsors.length] : null;
-    return { seconds: breaks.seconds, sponsor };
+    return { seconds, ad: null, sponsor };
   };
 
   const onScreen = turn.over ? null : turn.item;
@@ -199,7 +216,18 @@ export function PlaylistPlayer({
           }}
         />
       )}
-      {pause && (
+      {pause?.ad && (
+        <Ad
+          ad={pause.ad}
+          seconds={pause.seconds}
+          onDone={(shown) => {
+            breakLogRef.current.last = performance.now();
+            setPause(null);
+            if (shown) onAdShown(pause.ad!.id, shown.startedAt, shown.seconds);
+          }}
+        />
+      )}
+      {pause && !pause.ad && (
         <Break
           seconds={pause.seconds}
           logoUrl={pause.sponsor?.logoUrl ?? null}
@@ -264,6 +292,40 @@ function Slide({ item, onStarted, onDone }: SlideProps) {
 
   const View = item.kind === "VIDEO" ? Clip : Still;
   return <View item={item} onStarted={onStarted} finish={finish} />;
+}
+
+const noop = () => {};
+
+/**
+ * One network ad, over the whole screen: a picture for the length of a break, or
+ * a video to its end or a minute. It calls onDone once.
+ */
+function Ad({
+  ad,
+  seconds,
+  onDone,
+}: {
+  ad: PlayerAd;
+  seconds: number;
+  onDone: (shown: Shown) => void;
+}) {
+  // Kept as it was when the break began, so that a new plan never starts it over.
+  const [item] = React.useState<ManifestItem>(() => ({
+    id: ad.id,
+    mediaAssetId: ad.id,
+    kind: ad.kind,
+    url: ad.url,
+    durationSeconds: ad.kind === "VIDEO" ? MAX_AD_VIDEO_SECONDS : seconds,
+    mimeType: null,
+    width: null,
+    height: null,
+  }));
+
+  return (
+    <div data-ad style={{ position: "absolute", inset: 0, backgroundColor: "#000000" }}>
+      <Slide item={item} onStarted={noop} onDone={onDone} />
+    </div>
+  );
 }
 
 type BreakProps = {

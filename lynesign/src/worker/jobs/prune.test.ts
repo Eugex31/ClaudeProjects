@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 
 import { prisma } from "@/lib/db/root";
 import { resetDb, seedPlans } from "@/test/helpers/db";
+import { networkCampaign } from "@/test/helpers/network";
 import { prunePlaybackEvents } from "@/worker/jobs/prunePlaybackEvents";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -140,5 +141,30 @@ describe("prunePlaybackEvents", () => {
 
     expect((await prisma.sponsorPlay.findMany()).map((p) => p.id)).toEqual(["kept"]);
     expect(await prunePlaybackEvents(NOW, 2)).toEqual({ pruned: 0 });
+  });
+
+  it("deletes network showings older than 400 days, in batches", async () => {
+    const campaign = await networkCampaign();
+    const showing = (id: string, daysAgo: number) => {
+      const airedAt = new Date(NOW.getTime() - daysAgo * DAY_MS);
+      return {
+        id,
+        campaignId: campaign.id,
+        screenId: "screen-1",
+        customer: "Acme",
+        location: "Main",
+        screen: "Front",
+        day: airedAt,
+        airedAt,
+        durationSeconds: 15,
+      };
+    };
+    await prisma.networkPlay.createMany({
+      data: [showing("old-1", 401), showing("old-2", 450), showing("old-3", 900), showing("kept", 399)],
+    });
+
+    expect(await prunePlaybackEvents(NOW, 2)).toEqual({ pruned: 3 });
+
+    expect((await prisma.networkPlay.findMany()).map((p) => p.id)).toEqual(["kept"]);
   });
 });

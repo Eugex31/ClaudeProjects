@@ -433,6 +433,7 @@ describe("App", () => {
       days: [],
     },
     sponsors: [{ id: "csponsor0000001", logoUrl: "/media/logo1" }],
+    ads: [],
   };
 
   const onBreaks = (contentKey: string, items: ManifestItem[]) => {

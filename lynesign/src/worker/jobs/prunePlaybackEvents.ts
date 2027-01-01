@@ -28,7 +28,7 @@ const MAX_BATCHES_PER_TICK = 20;
  * pass selects up to `batchSize` keys older than the cutoff and deletes exactly
  * those rows. It stops when a pass finds fewer than `batchSize` rows or after
  * `MAX_BATCHES_PER_TICK` passes, and the next scheduled run continues from
- * there. `SponsorPlay` rows older than 400 days go the same way. Returns the
+ * there. `SponsorPlay` and `NetworkPlay` rows older than 400 days go the same way. Returns the
  * total deleted of both; logs only when that is greater than zero.
  */
 export async function prunePlaybackEvents(
@@ -82,12 +82,33 @@ export async function prunePlaybackEvents(
     }
   }
 
-  if (totalDeleted > 0 || playsDeleted > 0) {
+  let showingsDeleted = 0;
+  for (let pass = 0; pass < MAX_BATCHES_PER_TICK; pass += 1) {
+    const stale = await prisma.networkPlay.findMany({
+      where: { airedAt: { lt: playCutoff } },
+      select: { id: true },
+      take: batchSize,
+    });
+    if (stale.length === 0) {
+      break;
+    }
+
+    const deleted = await prisma.networkPlay.deleteMany({
+      where: { id: { in: stale.map((r) => r.id) } },
+    });
+    showingsDeleted += deleted.count;
+
+    if (stale.length < batchSize) {
+      break;
+    }
+  }
+
+  if (totalDeleted > 0 || playsDeleted > 0 || showingsDeleted > 0) {
     logger.info(
-      { pruned: totalDeleted, sponsorPlays: playsDeleted },
+      { pruned: totalDeleted, sponsorPlays: playsDeleted, networkPlays: showingsDeleted },
       "pruned playback events",
     );
   }
 
-  return { pruned: totalDeleted + playsDeleted };
+  return { pruned: totalDeleted + playsDeleted + showingsDeleted };
 }

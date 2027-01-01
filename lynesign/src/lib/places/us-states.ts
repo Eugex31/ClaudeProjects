@@ -62,3 +62,9 @@ export function isUsState(code: string | null | undefined): boolean {
   const upper = code?.trim().toUpperCase();
   return US_STATES.some((state) => state.code === upper);
 }
+
+/** The state code a location's region names, or null when it names none. */
+export function stateCode(region: string | null | undefined): string | null {
+  const code = region?.trim().toUpperCase();
+  return US_STATES.find((state) => state.code === code)?.code ?? null;
+}

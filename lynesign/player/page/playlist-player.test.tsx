@@ -38,7 +38,9 @@ const image = (id: string, seconds = 5, url?: string) => item(id, "IMAGE", secon
 const video = (id: string, seconds = 0, url?: string) => item(id, "VIDEO", seconds, url);
 const web = (id: string, seconds = 5) => item(id, "WEB", seconds, `https://${id}.test/`);
 
-const newLog = (): React.RefObject<BreakLog> => ({ current: { last: null, turns: 0 } });
+const newLog = (): React.RefObject<BreakLog> => ({
+  current: { last: null, turns: 0, ads: 0, adNext: false },
+});
 
 function mount(
   items: ManifestItem[],
@@ -48,6 +50,7 @@ function mount(
 ) {
   const onShown = vi.fn();
   const onBreakShown = vi.fn();
+  const onAdShown = vi.fn();
   const element = (next: ManifestItem[], nextOnline: boolean, nextBreaks: PlayerBreaks | null) => (
     <PlaylistPlayer
       items={next}
@@ -55,6 +58,7 @@ function mount(
       onShown={onShown}
       breaks={nextBreaks}
       onBreakShown={onBreakShown}
+      onAdShown={onAdShown}
       breakLogRef={log}
     />
   );
@@ -64,6 +68,7 @@ function mount(
     ...view,
     onShown,
     onBreakShown,
+    onAdShown,
     card: () => within(view.container).queryByTestId("weather-card"),
     img: () => one<HTMLImageElement>("img"),
     video: () => one<HTMLVideoElement>("video"),
@@ -196,6 +201,7 @@ describe("a video's decoder", () => {
           onShown={vi.fn()}
           breaks={null}
           onBreakShown={vi.fn()}
+          onAdShown={vi.fn()}
           breakLogRef={newLog()}
         />
       </React.StrictMode>,
@@ -530,6 +536,7 @@ describe("breaks", () => {
       days: [],
     },
     sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}` })),
+    ads: [],
   });
   const items = [image("a", 100), image("b", 100)];
   type Player = ReturnType<typeof mount>;
@@ -639,7 +646,7 @@ describe("breaks", () => {
     advance(10_000);
 
     const changed = breaks(["bolt"]);
-    changed.weather.now.temperature = 58;
+    changed.weather!.now.temperature = 58;
     player.update(items, true, { ...changed, seconds: 60 });
 
     expect(player.card()!.textContent).toContain("58°F");
@@ -732,5 +739,103 @@ describe("breaks", () => {
 
     expect(player.card()).toBeNull();
     expect(player.idle()).toBe(true);
+  });
+});
+
+describe("network ads", () => {
+  type Ad = PlayerBreaks["ads"][number];
+  const ad = (id: string, kind: Ad["kind"] = "IMAGE"): Ad => ({ id, kind, url: `/media/${id}` });
+  const weather: PlayerBreaks["weather"] = {
+    place: "Winter Haven",
+    unit: "F",
+    now: { temperature: 57, condition: "Mostly Cloudy", icon: "cloud" },
+    today: { high: 62, low: 47 },
+    hours: [],
+    days: [],
+  };
+  const withAds = (ads: Ad[], withWeather = true): PlayerBreaks => ({
+    everySeconds: 10,
+    seconds: 15,
+    weather: withWeather ? weather : null,
+    sponsors: [],
+    ads,
+  });
+  type Player = ReturnType<typeof mount>;
+
+  /** The content picture has its whole turn, after which a break is due. */
+  function show(player: Player) {
+    fireEvent.load(player.img()!);
+    advance(10_000);
+  }
+  /** The break on screen runs out. */
+  function sit(player: Player) {
+    if (player.img()) fireEvent.load(player.img()!);
+    advance(15_000);
+  }
+
+  it("takes turns with the weather, and the ads take turns among themselves", () => {
+    const player = mount([image("a", 10)], true, withAds([ad("one"), ad("two")]));
+    const breaks: (string | null)[] = [];
+
+    for (let round = 0; round < 4; round++) {
+      show(player);
+      breaks.push(player.card() ? "weather" : player.src());
+      sit(player);
+    }
+
+    expect(breaks).toEqual(["weather", "/media/one", "weather", "/media/two"]);
+  });
+
+  it("shows ads alone where there is no weather, and reports each", () => {
+    const player = mount([image("a", 10)], true, withAds([ad("one")], false));
+    show(player);
+
+    expect(player.card()).toBeNull();
+    expect(player.src()).toBe("/media/one");
+    expect(player.idle()).toBe(false);
+    fireEvent.load(player.img()!);
+    advance(14_999);
+    expect(player.onAdShown).not.toHaveBeenCalled();
+    advance(1);
+
+    expect(player.src()).toBe("/media/a");
+    expect(player.onAdShown.mock.calls).toEqual([["one", new Date("2026-03-01T12:00:10Z"), 15]]);
+    expect(player.onBreakShown).not.toHaveBeenCalled();
+  });
+
+  it("plays a video ad to its end", () => {
+    const player = mount([image("a", 10)], true, withAds([ad("v", "VIDEO")], false));
+    show(player);
+
+    const clip = player.video()!;
+    fireEvent.playing(clip);
+    progress(clip, 20);
+    end(clip, 20);
+
+    expect(player.src()).toBe("/media/a");
+    expect(player.onAdShown.mock.calls).toEqual([["v", new Date("2026-03-01T12:00:10Z"), 20]]);
+  });
+
+  it("cuts a long video ad at a minute", () => {
+    const player = mount([image("a", 10)], true, withAds([ad("v", "VIDEO")], false));
+    show(player);
+
+    const clip = player.video()!;
+    sized(clip, { duration: 90 });
+    fireEvent.playing(clip);
+    progress(clip, 60);
+
+    expect(player.src()).toBe("/media/a");
+    expect(player.onAdShown.mock.calls[0][2]).toBe(60);
+  });
+
+  it("goes back to the content, recording nothing, when an ad cannot be shown", () => {
+    const player = mount([image("a", 10)], true, withAds([ad("one")], false));
+    show(player);
+
+    fireEvent.error(player.img()!);
+
+    expect(player.src()).toBe("/media/a");
+    expect(player.onAdShown).not.toHaveBeenCalled();
   });
 });

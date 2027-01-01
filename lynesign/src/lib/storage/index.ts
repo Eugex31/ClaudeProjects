@@ -25,6 +25,18 @@ const g = globalThis as unknown as { storage?: StorageProvider };
 export const storage: StorageProvider = g.storage ?? new S3StorageProvider();
 if (process.env.NODE_ENV !== "production") g.storage = storage;
 
+/** The bytes of an object, or null when there is none at `key`. */
+export async function readObject(key: string): Promise<Buffer | null> {
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of await storage.getObjectStream(key)) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  } catch (err) {
+    if (await storage.headObject(key)) throw err;
+    return null;
+  }
+}
+
 /**
  * Object-key prefix for everything belonging to one asset (original + thumb).
  * The single source of truth for that layout; `deletePrefix` callers pass this.

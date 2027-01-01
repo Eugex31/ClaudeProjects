@@ -9,7 +9,7 @@ import {
   withinIngestWindow,
   type PlaybackEventInput,
 } from "@/lib/validation/analytics";
-import { sponsorPlayRows } from "./plays";
+import { networkPlayRows, sponsorPlayRows } from "./plays";
 
 const MAX_BATCH = 500;
 const MAX_BODY_BYTES = 512 * 1024; // about 500 events of well under 1KB each, generous
@@ -108,12 +108,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const recent = events.filter((e) =>
         withinIngestWindow(new Date(e.airedAt), now),
       );
-      const kept = recent.filter((e) => e.source !== "break");
+      const kept = recent.filter((e) => e.source !== "break" && e.source !== "network");
       const plays = await sponsorPlayRows(
         screen,
         recent.filter((e) => e.source === "break"),
       );
-      const dropped = events.length - kept.length - plays.length;
+      const showings = await networkPlayRows(
+        screen,
+        recent.filter((e) => e.source === "network"),
+      );
+      const dropped = events.length - kept.length - plays.length - showings.length;
 
       const org = screen.organizationId;
 
@@ -182,15 +186,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         durationSeconds: e.durationSeconds,
       }));
 
-      const [result, played] = await Promise.all([
+      const [result, played, shown] = await Promise.all([
         prisma.playbackEvent.createMany({ data: rows, skipDuplicates: true }),
         prisma.sponsorPlay.createMany({ data: plays, skipDuplicates: true }),
+        prisma.networkPlay.createMany({ data: showings, skipDuplicates: true }),
       ]);
-      const accepted = result.count + played.count;
+      const accepted = result.count + played.count + shown.count;
 
       return NextResponse.json({
         accepted,
-        duplicates: rows.length + plays.length - accepted,
+        duplicates: rows.length + plays.length + showings.length - accepted,
         dropped,
       });
     } catch (err) {

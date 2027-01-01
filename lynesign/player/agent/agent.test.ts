@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BreakPlan } from "../../src/lib/breaks/types";
+import type { NetworkAd, NetworkPlan } from "../../src/lib/network/types";
 import type { CanvasManifest } from "../../src/lib/player/canvas-manifest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
 import { playbackBatchSchema, type PlaybackEventInput } from "../../src/lib/validation/analytics";
@@ -1403,6 +1404,7 @@ describe("breaks", () => {
         today: { high: null, low: 47 },
       }),
       sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}` }],
+      ads: [],
     });
   });
 
@@ -1424,10 +1426,10 @@ describe("breaks", () => {
     // The Pi's own clock says 12:00.
     server.sync = answered(withBreaks(plan()), "2026-12-26T13:05:00.000Z");
     await syncUntil(agent, local(IMG1));
-    expect(breaksOf(agent)?.weather.now.temperature).toBe(58);
+    expect(breaksOf(agent)?.weather?.now.temperature).toBe(58);
 
     server.uptime = 3_600_000;
-    expect(breaksOf(agent)?.weather.now.temperature).toBe(60);
+    expect(breaksOf(agent)?.weather?.now.temperature).toBe(60);
   });
 
   it("has no breaks once the weather is over 3 hours old and the server is gone", async () => {
@@ -1627,6 +1629,154 @@ describe("breaks", () => {
     await agent.syncOnce();
     await agent.aired(aired(ACME, contentKey));
     expect(add).toHaveBeenCalledTimes(3);
+  });
+
+  describe("network campaigns", () => {
+    const AD = "ccampaignad00001";
+    const AD_FILE = "1b4e28ba2fa1419ca5f7";
+
+    const network = (over: Partial<NetworkAd> = {}, timeZone = "UTC"): NetworkPlan => ({
+      timeZone,
+      everySeconds: 180,
+      seconds: 15,
+      ads: [
+        {
+          id: AD,
+          kind: "IMAGE",
+          lastDay: "2026-12-26",
+          media: { mediaId: AD_FILE, url: `http://files.test/${AD_FILE}?sig=1` },
+          ...over,
+        },
+      ],
+    });
+    const withNetwork = (plan_: unknown, breaks: unknown = null) =>
+      playing([image(IMG1)], { breaks, network: plan_ });
+    const adIds = (agent: Agent) => breaksOf(agent)?.ads.map((ad) => ad.id);
+
+    /** Paired, playing one picture, with an ad and its file on the card. */
+    async function onAds(plan_ = network(), breaks: unknown = null) {
+      const parts = await startPaired();
+      parts.server.sync = answered(withNetwork(plan_, breaks));
+      await syncUntil(parts.agent, local(IMG1));
+      await vi.waitFor(() => expect(adIds(parts.agent)).toEqual([AD]));
+      return parts;
+    }
+
+    it("gives the page the ad from the card, beside the weather", async () => {
+      const { agent } = await onAds(network(), plan([]));
+
+      expect(breaksOf(agent)).toMatchObject({
+        everySeconds: 180,
+        seconds: 15,
+        weather: { place: "Winter Haven" },
+        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}` }],
+      });
+    });
+
+    it("has breaks of ads alone on a screen with no weather", async () => {
+      const { agent } = await onAds();
+
+      expect(breaksOf(agent)).toEqual({
+        everySeconds: 180,
+        seconds: 15,
+        weather: null,
+        sponsors: [],
+        ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}` }],
+      });
+    });
+
+    it("drops an ad after its last day, also offline", async () => {
+      const { agent, server } = await onAds();
+      server.goOffline();
+      await agent.syncOnce();
+
+      // The server said 12:05 on the last day at uptime 0.
+      server.uptime = 11 * 3_600_000 + 54 * 60_000;
+      expect(adIds(agent)).toEqual([AD]);
+      server.uptime += 60_000;
+      expect(breaksOf(agent)).toBeNull();
+    });
+
+    it("counts the last day where the screen is", async () => {
+      const { agent, server } = await startPaired();
+      // 11 PM on the 25th in Chicago.
+      const plan_ = network({ lastDay: "2026-12-25" }, "America/Chicago");
+      server.sync = answered(withNetwork(plan_), "2026-12-26T05:00:00.000Z");
+      await syncUntil(agent, local(IMG1));
+      await vi.waitFor(() => expect(adIds(agent)).toEqual([AD]));
+
+      server.uptime = 3_600_000;
+      expect(breaksOf(agent)).toBeNull();
+    });
+
+    it("keeps the ad's file while it is in the plan, and deletes it after", async () => {
+      const { agent, server } = await onAds();
+      await agent.syncOnce();
+      await quiet();
+      expect(await mediaFiles()).toContain(AD_FILE);
+
+      server.sync = answered(withNetwork(null));
+      await vi.waitFor(async () => {
+        await agent.syncOnce();
+        expect(await mediaFiles()).not.toContain(AD_FILE);
+      });
+      expect(breaksOf(agent)).toBeNull();
+    });
+
+    it("shows no ads after a restart until a sync succeeds", async () => {
+      const { start, store } = await onAds();
+      await vi.waitFor(async () => expect(await store.readJson("content.json")).not.toBeNull());
+      await quiet();
+
+      const restarted = start().agent;
+      await restarted.load();
+
+      expect(breaksOf(restarted)).toBeNull();
+    });
+
+    it.each([
+      ["with no time between breaks", { ...network(), everySeconds: 0 }],
+      ["with a zone that is not one", { ...network(), timeZone: "Houston" }],
+      ["with a last day that is no date", network({ lastDay: "soon" })],
+      ["with a file id that is a path", network({ media: { mediaId: "../x", url: "http://f/x" } })],
+      ["with a campaign id the server would reject", network({ id: "nine" })],
+      ["with a kind it cannot play", network({ kind: "WEB" as never })],
+    ])("takes the content and no ads when they are %s", async (_, plan_) => {
+      const { agent, server } = await startPaired();
+      server.sync = answered(withNetwork(plan_));
+      await syncUntil(agent, local(IMG1));
+      await quiet();
+
+      expect(breaksOf(agent)).toBeNull();
+    });
+
+    it("queues a showing, and takes a campaign it has been sent, and no other", async () => {
+      const { agent, server, queue } = await onAds();
+      const { contentKey } = ready(agent);
+      const add = vi.spyOn(queue, "add");
+      const showing = (adId: string) => ({
+        contentKey,
+        mediaAssetId: null,
+        adId,
+        startedAt: "2026-12-26T11:55:00.000Z",
+        durationSeconds: 15,
+      });
+
+      // Switched off while it was on screen, with two check-ins before it ended.
+      server.sync = answered(withNetwork(null));
+      await agent.syncOnce();
+      server.sync = answered(withNetwork(network({ id: "ccampaignad00002" })));
+      await agent.syncOnce();
+      server.sync = answered(withNetwork(null));
+      await agent.syncOnce();
+      await agent.aired(showing(AD));
+      await agent.aired(showing("ccampaignad00009"));
+
+      expect(add).toHaveBeenCalledTimes(1);
+      const record = add.mock.calls[0][0];
+      expect(record).toMatchObject({ source: "network", adId: AD, screenId: SCREEN });
+      expect(playbackBatchSchema.safeParse({ events: [record] }).success).toBe(true);
+    });
   });
 });
 

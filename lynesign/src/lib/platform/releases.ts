@@ -13,7 +13,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
 import { requirePlatform } from "@/lib/auth/context";
 import { openRelease } from "@/lib/releases/format";
-import { storage } from "@/lib/storage";
+import { readObject, storage } from "@/lib/storage";
 
 const MAX_RELEASE_BYTES = 20 * 1024 * 1024;
 const CONTENT_TYPE = "application/octet-stream";
@@ -51,18 +51,6 @@ export async function startReleaseUpload(
   return { key, upload: { url, headers } };
 }
 
-/** The bytes of an upload, or null when another request has taken it away. */
-async function read(key: string): Promise<Buffer | null> {
-  try {
-    const chunks: Buffer[] = [];
-    for await (const chunk of await storage.getObjectStream(key)) chunks.push(chunk as Buffer);
-    return Buffer.concat(chunks);
-  } catch (err) {
-    if (await storage.headObject(key)) throw err;
-    return null;
-  }
-}
-
 /**
  * Publishes an upload as a release, if LyneSign signed it and its version is new.
  * The upload is removed, whether it is accepted or refused.
@@ -75,7 +63,7 @@ export async function publishRelease(key: string): Promise<{ version: string } |
   const head = await storage.headObject(key);
   if (!head) return { error: NOT_UPLOADED };
   const tooBig = head.sizeBytes > MAX_RELEASE_BYTES;
-  const bytes = tooBig ? null : await read(key);
+  const bytes = tooBig ? null : await readObject(key);
   if (!bytes) {
     await storage.deleteObject(key);
     return { error: tooBig ? TOO_BIG : NOT_UPLOADED };

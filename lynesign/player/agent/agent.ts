@@ -11,6 +11,8 @@ import { randomUUID } from "node:crypto";
 
 import type { BreakPlan } from "../../src/lib/breaks/types";
 import { isOpen, parseHours, type ScreenHours } from "../../src/lib/hours/week";
+import type { NetworkPlan } from "../../src/lib/network/types";
+import { zonedNow } from "../../src/lib/player/schedule";
 import { viewOf } from "../../src/lib/weather/view";
 import type {
   AiredEvent,
@@ -27,6 +29,7 @@ import type { createQueue, QueuedEvent, SendOutcome } from "./queue";
 import {
   createServerClient,
   isBreakPlan,
+  isNetworkPlan,
   isPairResponse,
   isSyncResponse,
   type HeartbeatBody,
@@ -97,13 +100,23 @@ type Session = {
   breaks: BreakPlan | null;
   lastBreaks: BreakPlan | null;
   /**
+   * The network campaigns of the latest sync. Kept as the breaks are: without
+   * the server's time there is no telling whether an ad's last day is past.
+   */
+  network: NetworkPlan | null;
+  /**
+   * Every campaign a sync of this run has had. An ad can be on screen for a
+   * minute, through any number of check-ins that no longer name it.
+   */
+  adIds: Set<string>;
+  /**
    * The working hours of the latest sync. Not kept on the card: they are no use
    * until the server has told the time again.
    */
   hours: ScreenHours | null;
-  /** Sponsor logos on the card. */
-  logos: Set<string>;
-  fetchingLogos: boolean;
+  /** Sponsor logos and ad files on the card. */
+  asides: Set<string>;
+  fetchingAsides: boolean;
   syncing: Promise<void> | null;
   beating: Promise<void> | null;
   updating: boolean;
@@ -175,9 +188,11 @@ export function createAgent(deps: {
       storedFiles: [],
       breaks: null,
       lastBreaks: null,
+      network: null,
+      adIds: new Set(),
       hours: null,
-      logos: new Set(),
-      fetchingLogos: false,
+      asides: new Set(),
+      fetchingAsides: false,
       syncing: null,
       beating: null,
       updating: false,
@@ -262,29 +277,39 @@ export function createAgent(deps: {
     s.newestSync = started;
     // Same playback, but its links and its source can be new.
     if (s.newest.key === s.active.key) s.active = s.newest;
-    // Before the update, whose clearing of the card must spare the logos.
+    // Before the update, whose clearing of the card must spare these files.
     if (s.breaks) s.lastBreaks = s.breaks;
     s.breaks = isBreakPlan(result.data.breaks) ? result.data.breaks : null;
-    // A logo the plan has dropped is about to be deleted from the card.
-    const wanted = new Set(logoIds(s.breaks));
-    for (const id of s.logos) if (!wanted.has(id)) s.logos.delete(id);
-    void fetchLogos(s);
+    s.network = isNetworkPlan(result.data.network) ? result.data.network : null;
+    for (const ad of s.network?.ads ?? []) s.adIds.add(ad.id);
+    // A file the plans have dropped is about to be deleted from the card.
+    const wanted = new Set(asideIds(s));
+    for (const id of s.asides) if (!wanted.has(id)) s.asides.delete(id);
+    void fetchAsides(s);
     void update(s);
   }
 
-  /** Brings the sponsors' logos to the card. The next sync tries again for one that fails. */
-  async function fetchLogos(s: Session): Promise<void> {
-    if (s.fetchingLogos) return;
-    s.fetchingLogos = true;
-    await attempt("Downloading the sponsor logos", async () => {
-      for (const { logo } of s.breaks?.sponsors ?? []) {
-        const { saved } = await media.ensureAside([{ id: logo.mediaId, url: logo.url }]);
+  /**
+   * Brings the sponsors' logos and the ads to the card, the small logos first.
+   * The content does not wait for them. The next sync tries again for one that
+   * fails.
+   */
+  async function fetchAsides(s: Session): Promise<void> {
+    if (s.fetchingAsides) return;
+    s.fetchingAsides = true;
+    await attempt("Downloading the sponsor logos and ads", async () => {
+      const files = [
+        ...(s.breaks?.sponsors ?? []).map((sponsor) => sponsor.logo),
+        ...(s.network?.ads ?? []).map((ad) => ad.media),
+      ];
+      for (const { mediaId, url } of files) {
+        const { saved } = await media.ensureAside([{ id: mediaId, url }]);
         if (session !== s) return;
-        if (saved.has(logo.mediaId)) s.logos.add(logo.mediaId);
-        else s.logos.delete(logo.mediaId);
+        if (saved.has(mediaId)) s.asides.add(mediaId);
+        else s.asides.delete(mediaId);
       }
     });
-    s.fetchingLogos = false;
+    s.fetchingAsides = false;
   }
 
   /** The server's time now, or null when it has not told it in this run. */
@@ -299,21 +324,35 @@ export function createAgent(deps: {
     return isOpen(s.hours.week, s.hours.timeZone, now) ? "wake" : "sleep";
   }
 
+  /** The ads that may be shown today, where the screen is. */
+  function adsNow({ network, asides }: Session, now: Date): PlayerBreaks["ads"] {
+    if (!network) return [];
+    const today = zonedNow(now, network.timeZone).date;
+    return network.ads
+      .filter((ad) => today <= ad.lastDay && asides.has(ad.media.mediaId))
+      .map(({ id, kind, media }) => ({ id, kind, url: `/media/${media.mediaId}` }));
+  }
+
   /** The breaks as they are to be shown now, beside what is on screen. */
   function breaksNow(s: Session, content: PlayableContent): PlayerBreaks | null {
-    const plan = s.breaks;
-    // Without the server's time there is no telling how old the weather is.
+    // Without the server's time there is no telling how old the weather is, or
+    // whether an ad's last day is past.
     const now = serverNow();
-    if (!plan || !now || content.kind !== "playlist") return null;
-    const weather = viewOf(plan.card, now);
-    if (!weather) return null;
+    if (!now || content.kind !== "playlist") return null;
+    const weather = s.breaks ? viewOf(s.breaks.card, now) : null;
+    const ads = adsNow(s, now);
+    // The server times both by the same settings.
+    const timing = s.breaks ?? s.network;
+    if (!timing || (!weather && ads.length === 0)) return null;
+    const sponsors = weather ? (s.breaks?.sponsors ?? []) : [];
     return {
-      everySeconds: plan.everySeconds,
-      seconds: plan.seconds,
+      everySeconds: timing.everySeconds,
+      seconds: timing.seconds,
       weather,
-      sponsors: plan.sponsors
-        .filter(({ logo }) => s.logos.has(logo.mediaId))
+      sponsors: sponsors
+        .filter(({ logo }) => s.asides.has(logo.mediaId))
         .map(({ id, logo }) => ({ id, logoUrl: `/media/${logo.mediaId}` })),
+      ads,
     };
   }
 
@@ -344,7 +383,7 @@ export function createAgent(deps: {
         if (session !== s) return;
         // Kept: what is on screen and what a restart would show. They differ
         // when the card refused the write, which this pruning may well cure.
-        const kept = [...s.active.files.keys(), ...s.storedFiles, ...logoIds(s.breaks)];
+        const kept = [...s.active.files.keys(), ...s.storedFiles, ...asideIds(s)];
         await media.prune(new Set(kept));
         // The next sync tries the write again.
         if (!written) return;
@@ -632,8 +671,10 @@ export function createAgent(deps: {
           storedFiles: old.storedFiles,
           breaks: old.breaks,
           lastBreaks: old.lastBreaks,
+          network: old.network,
+          adIds: old.adIds,
           hours: old.hours,
-          logos: old.logos,
+          asides: old.asides,
         };
       } finally {
         pairing = false;
@@ -677,7 +718,11 @@ function pairingOf({ deviceToken, screenId, pollIntervalSeconds }: PairResponse)
 }
 
 /** Whom a play record is for, or null when the report names nothing that was sent here. */
-function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId }: AiredReport) {
+function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId, adId }: AiredReport) {
+  if (adId !== undefined) {
+    return s.adIds.has(adId) ? { source: "network" as const, adId } : null;
+  }
+
   if (sponsorId !== undefined) {
     const known = [s.breaks, s.lastBreaks].some((plan) =>
       plan?.sponsors.some((sponsor) => sponsor.id === sponsorId),
@@ -692,8 +737,12 @@ function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId }: AiredRep
   return { ...content.origin, source, mediaAssetId };
 }
 
-function logoIds(plan: BreakPlan | null): string[] {
-  return plan?.sponsors.map((sponsor) => sponsor.logo.mediaId) ?? [];
+/** The files the breaks and the ads need on the card. */
+function asideIds({ breaks, network }: Session): string[] {
+  return [
+    ...(breaks?.sponsors.map((sponsor) => sponsor.logo.mediaId) ?? []),
+    ...(network?.ads.map((ad) => ad.media.mediaId) ?? []),
+  ];
 }
 
 function identityOf(content: Content): string {

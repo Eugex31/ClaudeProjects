@@ -4,6 +4,7 @@ import { getAccessState } from "@/lib/access";
 import { breakPlanFor } from "@/lib/breaks/plan";
 import { prisma } from "@/lib/db/root";
 import { hoursOfScreen } from "@/lib/hours/of-screen";
+import { networkPlanFor } from "@/lib/network/plan";
 import {
   resolveScreenPlayback,
   type ResolvedPlayback,
@@ -49,7 +50,9 @@ import { withRequestId } from "@/lib/logging";
  *
  * `breaks` is what to show between the items of that playlist, and null for every
  * other answer: a canvas, nothing to show, breaks switched off or no weather.
- * Working it out never fails the sync.
+ * `network` is the network campaigns for this screen, for the same kind of
+ * content, whether or not the screen takes weather breaks, or null for none.
+ * Working either out never fails the sync.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -93,6 +96,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           playlist: null,
           canvas: resolved.canvas,
           breaks: null,
+          network: null,
         });
       }
 
@@ -135,6 +139,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           playlist: null,
           canvas: null,
           breaks: null,
+          network: null,
         });
       }
 
@@ -157,6 +162,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           playlist: null,
           canvas: null,
           breaks: null,
+          network: null,
         });
       }
 
@@ -234,6 +240,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         },
         canvas: null,
         breaks: manifestItems.length > 0 ? await breakPlanFor(screen, now) : null,
+        network: manifestItems.length > 0 ? await networkPlanFor(screen, now) : null,
       });
     } catch (err) {
       const problem = toProblem(err);

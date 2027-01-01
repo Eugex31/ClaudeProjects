@@ -22,7 +22,7 @@ type ReadyState = Extract<PlayerState, { status: "ready" }>;
 export function App(): React.JSX.Element {
   const state = useAgentState();
   // Here, so that a change of content does not forget it.
-  const breakLogRef = React.useRef<BreakLog>({ last: null, turns: 0 });
+  const breakLogRef = React.useRef<BreakLog>({ last: null, turns: 0, ads: 0, adNext: false });
   const [wifiOpen, closeWifi] = useWifiKey(state?.status === "ready" && !state.online);
 
   return (
@@ -78,7 +78,10 @@ function Playback({
           }
           breaks={breaks}
           onBreakShown={(sponsorId, startedAt, seconds) =>
-            report(contentKey, null, startedAt, seconds, sponsorId)
+            report(contentKey, null, startedAt, seconds, { sponsorId })
+          }
+          onAdShown={(adId, startedAt, seconds) =>
+            report(contentKey, null, startedAt, seconds, { adId })
           }
           breakLogRef={breakLogRef}
         />
@@ -186,13 +189,13 @@ function report(
   mediaAssetId: string | null,
   startedAt: Date,
   seconds: number,
-  /** For a break, which has no media asset. */
-  sponsorId?: string,
+  /** For a break or a network ad, which have no media asset. */
+  credit?: Pick<AiredReport, "sponsorId" | "adId">,
 ): void {
   const body: AiredReport = {
     contentKey,
     mediaAssetId,
-    sponsorId,
+    ...credit,
     startedAt: startedAt.toISOString(),
     durationSeconds: seconds,
   };

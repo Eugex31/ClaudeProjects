@@ -23,6 +23,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         ...(platformCan(user.platformRole, "breaks.manage")
           ? [{ href: "/admin/breaks", label: "Breaks", icon: "campaigns" }]
           : []),
+        ...(platformCan(user.platformRole, "network.manage")
+          ? [{ href: "/admin/network", label: "Network campaigns", icon: "network" }]
+          : []),
         ...(platformCan(user.platformRole, "devices.view")
           ? [
               { href: "/admin/locations", label: "Locations", icon: "locations" },

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/admin/export/[report]/route";
 import { prisma } from "@/lib/db/root";
 import { resetDb, seedPlans } from "@/test/helpers/db";
+import { networkCampaign } from "@/test/helpers/network";
 import { makeOrg } from "@/test/helpers/orgs";
 
 let platformRole: PlatformRole | null = "SUPPORT";
@@ -161,8 +162,42 @@ describe("the sponsor plays export", () => {
   });
 });
 
+describe("the network plays export", () => {
+  it("adds up each campaign's plays by day and screen, for a Manager", async () => {
+    platformRole = "MANAGER";
+    const { org, screen } = await place();
+    const campaign = await networkCampaign({ name: "Vote", advertiser: "Friends of Pat" });
+    await prisma.networkPlay.createMany({
+      data: ["p1", "p2"].map((id) => ({
+        id,
+        campaignId: campaign.id,
+        screenId: screen.id,
+        customer: org.name,
+        location: "Lobby",
+        screen: "Front",
+        day: new Date("2026-09-02"),
+        airedAt: new Date("2026-09-02T15:00:00Z"),
+        durationSeconds: 15,
+      })),
+    });
+
+    // Renamed and moved since: the report says where it was shown.
+    await prisma.screen.update({ where: { id: screen.id }, data: { name: "Back" } });
+
+    const response = await get("network", "?from=2026-09-01&to=2026-09-02");
+
+    expect(await rows(response)).toEqual([
+      `2026-09-02,Vote,Friends of Pat,${org.name},Lobby,Front,2,30`,
+    ]);
+  });
+
+  it("is not for Support, who do not see Network campaigns", async () => {
+    await expect(get("network")).rejects.toThrow("NOT_FOUND");
+  });
+});
+
 describe("who may export", () => {
-  it.each(["devices", "outages", "sponsors"])("refuses %s to a customer", async (report) => {
+  it.each(["devices", "outages", "sponsors", "network"])("refuses %s to a customer", async (report) => {
     platformRole = null;
     await expect(get(report)).rejects.toThrow("NOT_FOUND");
   });

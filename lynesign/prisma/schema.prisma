@@ -975,6 +975,52 @@ model SponsorPlay {
   @@index([airedAt])
 }
 
+/// An ad LyneSign runs across customers, between their own content, from
+/// `startsOn` to `endsOn` inclusive where each screen is. It goes to every
+/// customer or to those in `organizationIds`, in the given states, everywhere
+/// when there are none. Global: no `organizationId`. `mediaId` is new for every
+/// uploaded file, so a screen can name its copy by it.
+model NetworkCampaign {
+  id              String    @id @default(cuid())
+  name            String
+  advertiser      String
+  mediaId         String    @unique
+  mediaKey        String
+  kind            MediaKind
+  startsOn        DateTime  @db.Date
+  endsOn          DateTime  @db.Date
+  allCustomers    Boolean
+  organizationIds String[]
+  states          String[]
+  enabled         Boolean   @default(true)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  plays NetworkPlay[]
+}
+
+/// One showing of a network campaign on a screen. Global: no `organizationId`.
+/// Kept as `SponsorPlay` is: `id` is the player's event id, `day` is the date
+/// where the screen is, and `screenId` is no relation. `customer`, `location`
+/// and `screen` are their names when it was recorded, as `DeviceOutage` has
+/// them: the advertiser is told where it was shown, not where the screen is now.
+model NetworkPlay {
+  id              String   @id
+  campaignId      String
+  screenId        String
+  customer        String
+  location        String
+  screen          String
+  day             DateTime @db.Date
+  airedAt         DateTime @db.Timestamptz(3)
+  durationSeconds Int
+
+  campaign NetworkCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([day, campaignId])
+  @@index([campaignId])
+  @@index([airedAt])
+}
+
 /// How often breaks happen, for the whole platform. One row, id `platform`, and
 /// none until it is first saved. Global: no `organizationId`.
 model BreakSettings {
