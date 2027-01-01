@@ -160,13 +160,13 @@ export function ScreenDetail({
               hoursLabel(screen.hours)
             )}
           </Fact>
-          <Fact label="Weather breaks">
+          <Fact label="Breaks">
             {canUpdate ? (
               <Button
                 variant="outline"
                 size="sm"
                 disabled={switching}
-                aria-label={`Turn weather breaks ${screen.breaksEnabled ? "off" : "on"} for ${screen.name}`}
+                aria-label={`Turn breaks ${screen.breaksEnabled ? "off" : "on"} for ${screen.name}`}
                 onClick={switchBreaks}
               >
                 {screen.breaksEnabled ? "On" : "Off"}

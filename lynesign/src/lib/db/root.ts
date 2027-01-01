@@ -80,6 +80,10 @@ export const pgPool = globalForPrisma.pgPool ?? createPool();
  *    tables and their platform audit entries. `breakSettings()` and
  *    `activeSponsors()` are read for a screen and check nothing; every other
  *    export calls `requirePlatform()` first.
+ *  - `src/lib/platform/trivia.ts` -- the global `TriviaQuestion` and
+ *    `TriviaSettings` tables and their platform audit entries. What a screen is
+ *    sent and what the worker collects check nothing; every other export calls
+ *    `requirePlatform()` first.
  *  - `src/lib/platform/devices.ts` -- the global `Device` and `LicenseCode` tables
  *    and their platform audit entries, the team's names for those entries, a
  *    `Screen` or `Location` of any customer found by id to give to a Pi (a new

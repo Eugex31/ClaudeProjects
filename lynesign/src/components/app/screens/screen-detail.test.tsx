@@ -91,8 +91,8 @@ describe("ScreenDetail", () => {
   });
 
   it.each([
-    [true, "On", "Turn weather breaks off for Wall"],
-    [false, "Off", "Turn weather breaks on for Wall"],
+    [true, "On", "Turn breaks off for Wall"],
+    [false, "Off", "Turn breaks on for Wall"],
   ])("switches breaks from %s with its button", async (breaksEnabled, text, label) => {
     const view = show({ breaksEnabled });
     const button = view.getByRole("button", { name: label });

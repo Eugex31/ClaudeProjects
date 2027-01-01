@@ -107,9 +107,9 @@ test("a sponsor is shown, counted, and gone once breaks are switched off", async
   // --- The customer switches the screen's breaks off ------------------------
   await customer.goto("/screens");
   await customer.getByRole("link", { name: SCREEN_NAME, exact: true }).click();
-  await customer.getByRole("button", { name: `Turn weather breaks off for ${SCREEN_NAME}` }).click();
+  await customer.getByRole("button", { name: `Turn breaks off for ${SCREEN_NAME}` }).click();
   await expect(
-    customer.getByRole("button", { name: `Turn weather breaks on for ${SCREEN_NAME}` }),
+    customer.getByRole("button", { name: `Turn breaks on for ${SCREEN_NAME}` }),
   ).toBeVisible();
 
   expect(await fetchBreaks(request, deviceToken)).toBeNull();

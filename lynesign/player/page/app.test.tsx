@@ -428,6 +428,7 @@ describe("App", () => {
       unit: "F",
       days: [],
     },
+    trivia: [],
     sponsors: [{ id: "csponsor0000001", logoUrl: "/media/logo1", video: false }],
     ads: [],
   };

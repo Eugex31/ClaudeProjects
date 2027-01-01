@@ -1043,6 +1043,22 @@ screen's breaks on **Screens** (`screen.update`).
 no content ids, and is stored as a `SponsorPlay`. The counts trust what screens report. Rows are
 pruned after 400 days.
 
+**Trivia.** The other kind of break is a question with four answers, the right one shown for the
+last third, in turn with the weather. Design:
+[`specs/2027-01-01-trivia-design.md`](specs/2027-01-01-trivia-design.md).
+
+- *Collecting.* The worker collects multiple choice questions, easy and medium, from Open Trivia
+  DB (`src/lib/trivia/opentdb.ts`) once a day, at most one request per 5 seconds, and again at
+  once when the categories change. They are kept in `TriviaQuestion`; one already held stays as
+  it is, so a question switched off stays off. The license is CC BY-SA 4.0, credited on the card.
+- *Sync.* `trivia: TriviaPlan | null` (`src/lib/trivia/types.ts`) carries up to 100 questions, a
+  different mix each day, and the sponsors. It needs no weather. A player that does not know the
+  field goes on showing the weather only.
+- *On the screen.* The Pi keeps asking while it is offline, and holds each sponsor to its last
+  day. A question is not repeated until all have been asked. A trivia break lasts at least 12
+  seconds.
+- *Admin.* `/admin/trivia` (`breaks.manage`) ticks the categories and switches questions off.
+
 ## Platform admin
 
 `/admin` lists every organization. From there LyneSign's own team can change an account's

@@ -6,6 +6,7 @@
 import type { BreakPlan } from "../../src/lib/breaks/types";
 import type { CheckInReply, DeviceReport, EnrolReply } from "../../src/lib/devices/types";
 import type { NetworkPlan } from "../../src/lib/network/types";
+import type { TriviaPlan } from "../../src/lib/trivia/types";
 import { zonedNow } from "../../src/lib/player/schedule";
 import type { Heartbeat } from "../../src/lib/validation/heartbeat";
 import type { AiredEvent, SyncResponse } from "../shared/protocol";
@@ -159,6 +160,43 @@ export function isBreakPlan(value: unknown): value is BreakPlan {
     isWeatherCard(value.card) &&
     Array.isArray(value.sponsors) &&
     value.sponsors.every(isSponsor)
+  );
+}
+
+/**
+ * Whether the trivia of a sync answer can be shown and recorded. Checks every
+ * field the player reads.
+ */
+export function isTriviaPlan(value: unknown): value is TriviaPlan {
+  return (
+    isRecord(value) &&
+    isZone(value.timeZone) &&
+    typeof value.everySeconds === "number" &&
+    value.everySeconds >= 1 &&
+    typeof value.seconds === "number" &&
+    value.seconds >= 1 &&
+    value.seconds <= MAX_BREAK_SECONDS &&
+    Array.isArray(value.questions) &&
+    value.questions.every(isQuestion) &&
+    Array.isArray(value.sponsors) &&
+    value.sponsors.every(
+      (sponsor) =>
+        isSponsor(sponsor) && /^\d{4}-\d{2}-\d{2}$/.test(String((sponsor as { lastDay?: unknown }).lastDay)),
+    )
+  );
+}
+
+function isQuestion(value: unknown): boolean {
+  if (!isRecord(value) || !Array.isArray(value.answers)) return false;
+  const { id, question, answers, correct } = value;
+  return (
+    typeof id === "string" &&
+    typeof question === "string" &&
+    answers.length === 4 &&
+    answers.every((answer) => typeof answer === "string") &&
+    Number.isInteger(correct) &&
+    (correct as number) >= 0 &&
+    (correct as number) < 4
   );
 }
 

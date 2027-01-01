@@ -11,7 +11,8 @@ export { TENANT_TABLES };
 /** Global tables that must NOT have RLS. */
 const GLOBAL_TABLES: string[] = [
   "Organization", "User", "Plan", "Account", "Session", "VerificationToken",
-  "WeatherForecast", "Sponsor", "BreakSettings", "SponsorPlay",
+  "WeatherForecast", "Sponsor", "BreakSettings", "SponsorPlay", "TriviaQuestion",
+  "TriviaSettings",
 ];
 
 const SET_ORG = `SELECT set_config($1, $2, true)`;

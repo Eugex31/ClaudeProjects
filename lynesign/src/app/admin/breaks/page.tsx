@@ -43,7 +43,7 @@ export default async function AdminBreaksPage() {
     <div className="space-y-8">
       <PageHeader
         title="Breaks"
-        description="Screens show the local weather in full between their content. Set how often that happens and who sponsors it."
+        description="Screens show the local weather or a trivia question in full between their content. Set how often that happens and who sponsors it."
         actions={<SponsorDialog />}
       />
 

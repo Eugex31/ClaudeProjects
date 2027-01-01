@@ -81,7 +81,7 @@ export async function breakSettings(): Promise<{ everyMinutes: number; seconds: 
 export async function activeSponsors(
   state: string | null,
   date: string,
-): Promise<{ id: string; name: string; logoId: string; logoKey: string }[]> {
+): Promise<{ id: string; name: string; logoId: string; logoKey: string; endsOn: Date }[]> {
   const day = new Date(`${date}T00:00:00Z`);
   const code = state?.trim().toUpperCase();
   return prisma.sponsor.findMany({
@@ -92,7 +92,7 @@ export async function activeSponsors(
       OR: [{ states: { isEmpty: true } }, ...(code ? [{ states: { has: code } }] : [])],
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, logoId: true, logoKey: true },
+    select: { id: true, name: true, logoId: true, logoKey: true, endsOn: true },
   });
 }
 

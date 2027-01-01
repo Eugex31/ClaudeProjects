@@ -1133,3 +1133,30 @@ model Tv {
 
   device Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 }
+
+/// A multiple choice question collected from Open Trivia DB, its answers already
+/// in the order a screen shows them. Global: no `organizationId`. One switched
+/// off stays, so that it is not collected again.
+model TriviaQuestion {
+  id        String   @id @default(cuid())
+  question  String   @unique
+  /// The category's number at Open Trivia DB.
+  category  Int
+  answers   String[]
+  /// The place of the right answer in `answers`.
+  correct   Int
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([category, enabled])
+}
+
+/// One row: the categories shown, and when and for which ones questions were last collected.
+model TriviaSettings {
+  id          String    @id
+  categories  Int[]
+  collectedAt DateTime? @db.Timestamptz(3)
+  attemptedAt DateTime? @db.Timestamptz(3)
+  /// Those of `categories` as they were at `collectedAt`.
+  collectedCategories Int[]
+}

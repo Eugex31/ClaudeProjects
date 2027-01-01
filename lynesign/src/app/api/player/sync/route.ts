@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getAccessState } from "@/lib/access";
 import { breakPlanFor } from "@/lib/breaks/plan";
+import { triviaPlanFor } from "@/lib/trivia/plan";
 import { prisma } from "@/lib/db/root";
 import { hoursOfScreen } from "@/lib/hours/of-screen";
 import { networkPlanFor } from "@/lib/network/plan";
@@ -240,6 +241,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         },
         canvas: null,
         breaks: manifestItems.length > 0 ? await breakPlanFor(screen, now) : null,
+        trivia: manifestItems.length > 0 ? await triviaPlanFor(screen, now) : null,
         network: manifestItems.length > 0 ? await networkPlanFor(screen, now) : null,
       });
     } catch (err) {

@@ -2,7 +2,8 @@ import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WeatherIcon, WeatherView } from "../../src/lib/weather/types";
-import { WeatherCard, type Banner } from "./weather-card";
+import type { Banner } from "./card-stage";
+import { WeatherCard } from "./weather-card";
 
 afterEach(() => {
   vi.unstubAllGlobals();

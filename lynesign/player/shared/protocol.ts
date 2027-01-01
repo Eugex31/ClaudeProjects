@@ -3,6 +3,7 @@
 
 import type { CanvasManifest } from "../../src/lib/player/canvas-manifest";
 import type { ManifestItem } from "../../src/lib/player/manifest";
+import type { TriviaQuestionSent } from "../../src/lib/trivia/types";
 import type { PlaybackEventInput } from "../../src/lib/validation/analytics";
 import type { WeatherView } from "../../src/lib/weather/types";
 
@@ -70,14 +71,16 @@ export type NoDisplayNote = {
 };
 
 /**
- * The breaks as the page is to show them now: the weather, network ads, or both,
- * one at a time between items.
+ * The breaks as the page is to show them now: the weather, trivia questions,
+ * network ads, or any of them, one at a time between items.
  */
 export type PlayerBreaks = {
   everySeconds: number;
   seconds: number;
   /** Null where there is no weather to show. */
   weather: WeatherView | null;
+  /** The questions to ask, in this order, in turn with the weather. Empty for none. */
+  trivia: TriviaQuestionSent[];
   /** Those whose banner is on the card, in the order they take turns. */
   sponsors: { id: string; logoUrl: string; video: boolean }[];
   /** Those whose file is on the card and whose last day is not past, in the order to show those equally due. */
@@ -106,6 +109,8 @@ export type SyncResponse = {
    * not cost the screen its content.
    */
   breaks?: unknown;
+  /** A `TriviaPlan`, or null. Checked apart, as `breaks` is. */
+  trivia?: unknown;
   /** A `NetworkPlan`, or null. Checked apart, as `breaks` is. */
   network?: unknown;
   /** `ScreenHours`, or null to stay on. Checked apart, as `breaks` is. */

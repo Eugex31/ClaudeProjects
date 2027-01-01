@@ -39,7 +39,7 @@ const video = (id: string, seconds = 0, url?: string) => item(id, "VIDEO", secon
 const web = (id: string, seconds = 5) => item(id, "WEB", seconds, `https://${id}.test/`);
 
 const newLog = (): React.RefObject<BreakLog> => ({
-  current: { weather: null, turns: 0, ads: new Map() },
+  current: { weather: null, turns: 0, ads: new Map(), last: null, asked: new Set() },
 });
 
 function mount(
@@ -531,6 +531,7 @@ describe("breaks", () => {
       unit: "F",
       days: [{ label: "Mon", high: 57, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
     },
+    trivia: [],
     sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}`, video: false })),
     ads: [],
   });
@@ -751,6 +752,7 @@ describe("network ads", () => {
     everySeconds: 10,
     seconds: 15,
     weather: withWeather ? weather : null,
+    trivia: [],
     sponsors: [],
     ads,
   });
@@ -914,5 +916,148 @@ describe("network ads", () => {
 
     expect(player.src()).toBe("/media/a");
     expect(player.onAdShown).not.toHaveBeenCalled();
+  });
+});
+
+describe("trivia", () => {
+  const ask = (id: string) => ({
+    id,
+    question: `Question ${id}?`,
+    answers: ["North", "South", "East", "West"],
+    correct: 1,
+  });
+  const weather: PlayerBreaks["weather"] = { unit: "F", days: [] };
+  const withTrivia = (over: Partial<PlayerBreaks> = {}): PlayerBreaks => ({
+    everySeconds: 10,
+    seconds: 15,
+    weather,
+    trivia: [ask("1"), ask("2"), ask("3")],
+    sponsors: [],
+    ads: [],
+    ...over,
+  });
+  const content = [image("a", 10)];
+  type Player = ReturnType<typeof mount>;
+
+  const question = (player: Player) =>
+    player.container.querySelector('[data-testid="trivia-question"]')?.textContent ?? null;
+  const answered = (player: Player) =>
+    player.container.querySelector('[data-correct="true"]') !== null;
+
+  /** The content picture has its whole turn, after which a break is due. */
+  function show(player: Player) {
+    fireEvent.load(player.img()!);
+    advance(10_000);
+  }
+
+  /** What follows each of `rounds` content items. */
+  function gaps(player: Player, rounds: number, lasts = 15_000) {
+    const seen: (string | null)[] = [];
+    for (let round = 0; round < rounds; round++) {
+      show(player);
+      seen.push(question(player) ?? (player.card() ? "weather" : null));
+      advance(lasts);
+    }
+    return seen;
+  }
+
+  it("takes turns with the weather, asking each question once before any again", () => {
+    const player = mount(content, true, withTrivia());
+
+    expect(gaps(player, 8)).toEqual([
+      "weather",
+      "Question 1?",
+      "weather",
+      "Question 2?",
+      "weather",
+      "Question 3?",
+      "weather",
+      "Question 1?",
+    ]);
+  });
+
+  it("comes at every break on a screen with no weather", () => {
+    const player = mount(content, true, withTrivia({ weather: null }));
+
+    expect(gaps(player, 4)).toEqual(["Question 1?", "Question 2?", "Question 3?", "Question 1?"]);
+  });
+
+  it("leaves every break to the weather with no questions", () => {
+    const player = mount(content, true, withTrivia({ trivia: [] }));
+
+    expect(gaps(player, 2)).toEqual(["weather", "weather"]);
+  });
+
+  it("never asks the same question twice in a row when the questions change", () => {
+    const player = mount(content, true, withTrivia({ weather: null, trivia: [ask("1")] }));
+    show(player);
+    advance(15_000);
+
+    player.update(content, true, withTrivia({ weather: null, trivia: [ask("1"), ask("2")] }));
+
+    expect(gaps(player, 3)).toEqual(["Question 2?", "Question 1?", "Question 2?"]);
+  });
+
+  it("shows the right answer for the last third of the break", () => {
+    const player = mount(content, true, withTrivia({ weather: null }));
+    show(player);
+
+    advance(9_900);
+    expect(answered(player)).toBe(false);
+    advance(200);
+    expect(answered(player)).toBe(true);
+    advance(5_000);
+    expect(question(player)).toBeNull();
+  });
+
+  it("lasts 12 seconds even when breaks are shorter", () => {
+    const player = mount(content, true, withTrivia({ weather: null, seconds: 6 }));
+    show(player);
+
+    advance(7_900);
+    expect(answered(player)).toBe(false);
+    advance(200);
+    expect(answered(player)).toBe(true);
+    advance(3_800);
+    expect(question(player)).not.toBeNull();
+    advance(200);
+    expect(question(player)).toBeNull();
+  });
+
+  it("leaves the weather as short as breaks are set", () => {
+    const player = mount(content, true, withTrivia({ trivia: [], seconds: 6 }));
+    show(player);
+
+    advance(6_000);
+
+    expect(player.card()).toBeNull();
+  });
+
+  it("keeps the question it began with when a new set arrives", () => {
+    const player = mount(content, true, withTrivia({ weather: null }));
+    show(player);
+
+    player.update(content, true, withTrivia({ weather: null, trivia: [ask("9")] }));
+
+    expect(question(player)).toBe("Question 1?");
+  });
+
+  it("reports a sponsor shown on a question, and sponsors take turns across both", () => {
+    const sponsors = [
+      { id: "acme", logoUrl: "/media/acme", video: false },
+      { id: "bolt", logoUrl: "/media/bolt", video: false },
+    ];
+    const player = mount(content, true, withTrivia({ sponsors }));
+
+    for (let round = 0; round < 2; round++) {
+      show(player);
+      fireEvent.load(player.container.querySelector('[data-testid="banner"] img')!);
+      advance(15_000);
+    }
+
+    expect(player.onBreakShown.mock.calls.map(([id, , seconds]) => [id, seconds])).toEqual([
+      ["acme", 15],
+      ["bolt", 15],
+    ]);
   });
 });

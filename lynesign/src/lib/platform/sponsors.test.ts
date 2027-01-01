@@ -563,7 +563,7 @@ describe("activeSponsors", () => {
   it("gives what a screen needs to show the logo", async () => {
     const [first] = await activeSponsors("TX", "2026-12-28");
 
-    expect(Object.keys(first).sort()).toEqual(["id", "logoId", "logoKey", "name"]);
+    expect(Object.keys(first).sort()).toEqual(["endsOn", "id", "logoId", "logoKey", "name"]);
   });
 });
 

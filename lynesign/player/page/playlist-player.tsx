@@ -2,16 +2,20 @@
 // started with for the whole of its turn, so a file that finishes downloading or
 // a renewed link never starts it over. An item that cannot be played loses its
 // turn and gets another one on the next round. When a break is due, it goes
-// between two items: an item is never cut short for one. A break is the weather
-// or a network ad. Each has its own timing, and one goes at a time.
+// between two items: an item is never cut short for one. A break is the weather,
+// a trivia question or a network ad. The weather and trivia take turns at one
+// timing, each ad has its own, and one goes at a time.
 
 import * as React from "react";
 
 import { useReleaseVideo } from "../../src/components/player/use-release-video";
 import type { ManifestItem } from "../../src/lib/player/manifest";
+import type { TriviaQuestionSent } from "../../src/lib/trivia/types";
 import type { WeatherView } from "../../src/lib/weather/types";
 import type { PlayerAd, PlayerBreaks } from "../shared/protocol";
-import { WeatherCard, type Banner } from "./weather-card";
+import type { Banner } from "./card-stage";
+import { TriviaCard } from "./trivia-card";
+import { WeatherCard } from "./weather-card";
 
 /** Seconds for a picture or web page whose duration is not positive. */
 const MIN_STILL_SECONDS = 3;
@@ -21,6 +25,8 @@ const STALL_MS = 30_000;
 const RETRY_ROUND_MS = 10_000;
 /** The longest a video ad plays. */
 const MAX_AD_VIDEO_SECONDS = 60;
+/** Time to read a question and see its answer, however short breaks are set. */
+const MIN_TRIVIA_SECONDS = 12;
 
 const FILL: React.CSSProperties = {
   display: "block",
@@ -95,23 +101,28 @@ export interface PlaylistPlayerProps {
 /** What a screen remembers about its breaks from one content to the next. */
 export type BreakLog = {
   /**
-   * When the weather was last on screen, or before that, when content first was.
+   * When the weather or a question was last on screen, or before that, when content first was.
    * These times are on the clock that never jumps, unlike the wall clock of a Pi 4.
    */
   weather: number | null;
   /** How many breaks have had a sponsor, which says whose turn it is. */
   turns: number;
+  /** Which of the two had the last of their breaks. */
+  last: "weather" | "trivia" | null;
+  /** The questions asked since all were last asked, in the order they were. */
+  asked: Set<string>;
   /** By campaign: when its ad last had its turn, or for one yet to, when it arrived. */
   ads: Map<string, { at: number; shown: boolean }>;
 };
 
-/** A break on screen, with what it had when it began: an ad, or else the weather. */
+/** A break on screen, with what it had when it began: an ad, a question or the weather. */
 type Pause = {
   seconds: number;
   /** When it began, on the clock that never jumps. */
   began: number;
   ad: PlayerAd | null;
   sponsor: PlayerBreaks["sponsors"][number] | null;
+  question: TriviaQuestionSent | null;
 };
 
 type Turn = {
@@ -191,11 +202,11 @@ export function PlaylistPlayer({
     const log = breakLogRef.current;
     if (!breaks || count === 0 || log.weather === null) return null;
     const now = performance.now();
-    const { seconds, weather, sponsors, ads } = breaks;
+    const { seconds, weather, trivia, sponsors, ads } = breaks;
 
     let next: { ad: PlayerAd | null; since: number } | null = null;
-    const weatherDue = log.weather + breaks.everySeconds * 1000;
-    if (weather && weatherDue <= now) next = { ad: null, since: weatherDue };
+    const cardDue = log.weather + breaks.everySeconds * 1000;
+    if ((weather || trivia.length > 0) && cardDue <= now) next = { ad: null, since: cardDue };
     for (const ad of ads) {
       let last = log.ads.get(ad.id);
       if (!last) log.ads.set(ad.id, (last = { at: now, shown: false }));
@@ -206,11 +217,20 @@ export function PlaylistPlayer({
     if (!next) return null;
     // An ad is marked only once its turn ends, so that one a change of content
     // cut short is still due.
-    if (next.ad) return { seconds, began: now, ad: next.ad, sponsor: null };
+    if (next.ad) return { seconds, began: now, ad: next.ad, sponsor: null, question: null };
     // Counts from here too, in case a change of content cuts this one short.
     log.weather = now;
     const sponsor = sponsors.length > 0 ? sponsors[log.turns++ % sponsors.length] : null;
-    return { seconds, began: now, ad: null, sponsor };
+    const ask = trivia.length > 0 && (!weather || log.last === "weather");
+    log.last = ask ? "trivia" : "weather";
+    const question = ask ? nextQuestion(log.asked, trivia) : null;
+    return {
+      seconds: question ? Math.max(MIN_TRIVIA_SECONDS, seconds) : seconds,
+      began: now,
+      ad: null,
+      sponsor,
+      question,
+    };
   };
 
   const onScreen = turn.over ? null : turn.item;
@@ -251,6 +271,7 @@ export function PlaylistPlayer({
             pause.sponsor ? { url: pause.sponsor.logoUrl, video: pause.sponsor.video } : null
           }
           weather={breaks?.weather ?? null}
+          question={pause.question}
           onDone={(withBanner) => {
             breakLogRef.current.weather = performance.now();
             setPause(null);
@@ -263,6 +284,21 @@ export function PlaylistPlayer({
       {idle && <IdleScreen />}
     </div>
   );
+}
+
+/**
+ * The first question not yet asked. Once all have been, they come round again,
+ * and not with the one just asked.
+ */
+function nextQuestion(asked: Set<string>, questions: TriviaQuestionSent[]): TriviaQuestionSent {
+  let next = questions.find((question) => !asked.has(question.id));
+  if (!next) {
+    const last = [...asked].at(-1);
+    asked.clear();
+    next = questions.find((question) => question.id !== last) ?? questions[0];
+  }
+  asked.add(next.id);
+  return next;
 }
 
 /** The place of the item after the one that had the last turn. */
@@ -350,14 +386,16 @@ function Ad({
 type BreakProps = {
   seconds: number;
   banner: Banner | null;
-  /** Null once there is none to show, which ends the break. */
+  /** Null once there is none to show, which ends a weather break. */
   weather: WeatherView | null;
+  /** Set for a trivia break. */
+  question: TriviaQuestionSent | null;
   /** Told what was shown with the banner drawn, or null when it never was. */
   onDone: (withBanner: Shown) => void;
 };
 
 /** One break. It calls onDone once. */
-function Break({ seconds, banner, weather, onDone }: BreakProps) {
+function Break({ seconds, banner, weather, question, onDone }: BreakProps) {
   const [start] = React.useState(() => ({ date: new Date(), at: performance.now() }));
   const bannerDrawn = React.useRef(false);
   const finish = useOnce((shownFor: number) =>
@@ -369,22 +407,34 @@ function Break({ seconds, banner, weather, onDone }: BreakProps) {
     return () => window.clearTimeout(timer);
   }, [seconds, finish]);
 
+  // The right answer is up for the last third.
+  const [revealed, setRevealed] = React.useState(false);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setRevealed(true), Math.round((seconds * 2) / 3) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds]);
+
   // Before the browser paints, so that no empty screen is seen.
-  const gone = weather === null;
+  const gone = question === null && weather === null;
   React.useLayoutEffect(() => {
     if (gone) finish(Math.round((performance.now() - start.at) / 1000));
   }, [gone, start, finish]);
 
+  const drawn = () => {
+    bannerDrawn.current = true;
+  };
+  if (question) {
+    return (
+      <TriviaCard
+        question={question}
+        revealed={revealed}
+        banner={banner}
+        onBannerDrawn={drawn}
+      />
+    );
+  }
   if (!weather) return null;
-  return (
-    <WeatherCard
-      weather={weather}
-      banner={banner}
-      onBannerDrawn={() => {
-        bannerDrawn.current = true;
-      }}
-    />
-  );
+  return <WeatherCard weather={weather} banner={banner} onBannerDrawn={drawn} />;
 }
 
 type ViewProps = {

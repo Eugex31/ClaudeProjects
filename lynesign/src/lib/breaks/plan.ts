@@ -7,10 +7,9 @@ import { forOrg } from "@/lib/db/tenant";
 import { logger } from "@/lib/logging";
 import { stateCode } from "@/lib/places/us-states";
 import { activeSponsors, breakSettings } from "@/lib/platform/sponsors";
-import { DOWNLOAD_URL_TTL_SECONDS } from "@/lib/player/manifest";
 import { zonedNow } from "@/lib/player/schedule";
-import { storage } from "@/lib/storage";
 import { weatherFor } from "@/lib/weather/cache";
+import { asBreakSponsor } from "./sponsor";
 import type { BreakPlan } from "./types";
 
 /**
@@ -43,17 +42,7 @@ export async function breakPlanFor(
       everySeconds: settings.everyMinutes * 60,
       seconds: settings.seconds,
       card: weather.card,
-      sponsors: await Promise.all(
-        sponsors.map(async ({ id, name, logoId, logoKey }) => ({
-          id,
-          name,
-          video: logoKey.endsWith(".mp4"),
-          logo: {
-            mediaId: logoId,
-            url: await storage.createDownloadUrl(logoKey, DOWNLOAD_URL_TTL_SECONDS),
-          },
-        })),
-      ),
+      sponsors: await Promise.all(sponsors.map(asBreakSponsor)),
     };
   } catch (err) {
     logger.error({ err, screenId: screen.id }, "breaks failed");

@@ -34,6 +34,9 @@ const RAW_PRISMA_ALLOWED = [
   // Global Sponsor and BreakSettings tables and platform audit entries; a change
   // or a list requires `breaks.manage`, the two reads a screen needs do not.
   "src/lib/platform/sponsors.ts",
+  // Global trivia tables and platform audit entries; a change or a list requires
+  // `breaks.manage`, what a screen and the collector need does not.
+  "src/lib/platform/trivia.ts",
   // Global Device and LicenseCode tables, platform audit entries, and a
   // customer's screen or location found by id; a change requires
   // `devices.manage`, and a Pi is let in by its license code or its key.

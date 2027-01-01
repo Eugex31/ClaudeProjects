@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { TriviaPlan } from "../../src/lib/trivia/types";
 import type { BreakPlan } from "../../src/lib/breaks/types";
 import type { NetworkAd, NetworkPlan } from "../../src/lib/network/types";
 import type { CanvasManifest } from "../../src/lib/player/canvas-manifest";
@@ -1412,6 +1413,7 @@ describe("breaks", () => {
         unit: "F",
         days: [{ label: "Sat", high: 62, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
       },
+      trivia: [],
       sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}`, video: false }],
       ads: [],
     });
@@ -1656,6 +1658,108 @@ describe("breaks", () => {
     expect(add).toHaveBeenCalledTimes(3);
   });
 
+  describe("trivia", () => {
+    const Q1 = "cquestion0000001";
+    const asked = { id: Q1, question: "Which?", answers: ["a", "b", "c", "d"], correct: 2 };
+    const trivia = (over: Partial<TriviaPlan> = {}): TriviaPlan => ({
+      everySeconds: 180,
+      seconds: 15,
+      timeZone: "UTC",
+      questions: [asked],
+      sponsors: [{ ...sponsorOf(ACME, LOGO), lastDay: "2026-12-26" }],
+      ...over,
+    });
+    const withTrivia = (plan_: unknown, breaks: unknown = null) =>
+      playing([image(IMG1)], { breaks, trivia: plan_ });
+
+    /** Paired, playing one picture, with questions and a banner on the card. */
+    async function onTrivia(plan_ = trivia(), breaks: unknown = null) {
+      const parts = await startPaired();
+      parts.server.sync = answered(withTrivia(plan_, breaks));
+      await syncUntil(parts.agent, local(IMG1));
+      await vi.waitFor(() => expect(sponsorIds(parts.agent)).toEqual([ACME]));
+      return parts;
+    }
+
+    it("gives the page the questions beside the weather", async () => {
+      const { agent } = await onTrivia(trivia(), plan());
+
+      expect(breaksOf(agent)).toMatchObject({
+        weather: { days: [{ label: "Sat" }] },
+        trivia: [asked],
+        sponsors: [{ id: ACME }],
+      });
+    });
+
+    it("has breaks of trivia alone on a screen with no weather", async () => {
+      const { agent } = await onTrivia();
+
+      expect(breaksOf(agent)).toEqual({
+        everySeconds: 180,
+        seconds: 15,
+        weather: null,
+        trivia: [asked],
+        sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}`, video: false }],
+        ads: [],
+      });
+    });
+
+    it("goes on asking offline, and drops a sponsor after its last day", async () => {
+      const { agent, server } = await onTrivia(trivia(), plan());
+      server.goOffline();
+      await agent.syncOnce();
+
+      // The server said 12:05 on the last day at uptime 0.
+      server.uptime = 5 * 3_600_000;
+      expect(breaksOf(agent)).toMatchObject({ weather: null, trivia: [asked], sponsors: [{ id: ACME }] });
+      server.uptime = 72 * 3_600_000;
+      expect(breaksOf(agent)).toMatchObject({ trivia: [asked], sponsors: [] });
+    });
+
+    it("records a sponsor shown on a question", async () => {
+      const { agent, server } = await onTrivia();
+
+      await agent.aired({
+        contentKey: ready(agent).contentKey,
+        mediaAssetId: null,
+        sponsorId: ACME,
+        startedAt: "2026-12-26T12:06:00.000Z",
+        durationSeconds: 15,
+      });
+      await agent.heartbeatOnce();
+
+      await vi.waitFor(() =>
+        expect(server.batches.flat()).toMatchObject([{ source: "break", sponsorId: ACME }]),
+      );
+    });
+
+    it.each([
+      ["with three answers", trivia({ questions: [{ ...asked, answers: ["a", "b", "c"] }] })],
+      ["with no such right answer", trivia({ questions: [{ ...asked, correct: 4 }] })],
+      ["with an unknown time zone", trivia({ timeZone: "Mars/Olympus" })],
+      ["with a sponsor with no last day", trivia({ sponsors: [sponsorOf(ACME, LOGO) as never] })],
+      ["that is nonsense", "trivia"],
+    ])("keeps the content, and asks nothing, for a plan %s", async (_, bad) => {
+      const { agent, server } = await startPaired();
+      server.sync = answered(withTrivia(bad));
+
+      await syncUntil(agent, local(IMG1));
+
+      expect(breaksOf(agent)).toBeNull();
+    });
+
+    it("asks nothing after a restart until a sync succeeds", async () => {
+      const { start, store } = await onTrivia();
+      await vi.waitFor(async () => expect(await store.readJson("content.json")).not.toBeNull());
+      await quiet();
+
+      const restarted = start().agent;
+      await restarted.load();
+
+      expect(breaksOf(restarted)).toBeNull();
+    });
+  });
+
   describe("network campaigns", () => {
     const AD = "ccampaignad00001";
     const AD_FILE = "1b4e28ba2fa1419ca5f7";
@@ -1706,6 +1810,7 @@ describe("breaks", () => {
         everySeconds: 180,
         seconds: 15,
         weather: null,
+        trivia: [],
         sponsors: [],
         ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}`, everySeconds: 600 }],
       });

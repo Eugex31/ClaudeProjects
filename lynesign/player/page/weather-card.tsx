@@ -1,39 +1,26 @@
 // The weather card of a break, read from across a room: a heading, a card for
-// each of four days and the sponsor's banner. Drawn on a stage the size of a
-// TV and scaled to the window, so it looks the same on any screen; an upright
-// one stacks the cards two by two. The sky and the drawings come with the page
-// and the banner from the card: the screen can be offline.
+// each of four days and the sponsor's banner. An upright screen stacks the cards
+// two by two. The drawings come with the page: the screen can be offline.
 
 import * as React from "react";
 
 import type { WeatherIcon, WeatherView } from "../../src/lib/weather/types";
-import { useWindowSize } from "./use-window-size";
+import { box, CardStage, type Banner } from "./card-stage";
 
-export type Banner = { url: string; video: boolean };
-
-const SKY_URL = new URL("./sky.jpg", import.meta.url).href;
-
-const INK = "#111111";
 const HIGH = "#b5593c";
 const LOW = "#4a7fd4";
 
 /** Where each part goes, on the stage of each way up. */
 const LAYOUTS = {
   landscape: {
-    width: 1920,
-    height: 1080,
     columns: 4,
     heading: { left: 700, top: 30, width: 520, height: 320 },
     days: { left: 150, top: 380, width: 1620, height: 360 },
-    banner: { left: 150, top: 772, width: 1620, height: 300 },
   },
   portrait: {
-    width: 1080,
-    height: 1920,
     columns: 2,
     heading: { left: 215, top: 90, width: 650, height: 400 },
     days: { left: 60, top: 540, width: 960, height: 900 },
-    banner: { left: 30, top: 1520, width: 1020, height: 189 },
   },
 };
 
@@ -47,76 +34,37 @@ export function WeatherCard({
   banner: Banner | null;
   onBannerDrawn: () => void;
 }): React.JSX.Element {
-  const size = useWindowSize();
-  const way = size.height > size.width ? "portrait" : "landscape";
-  const layout = LAYOUTS[way];
-  const scale = Math.min(size.width / layout.width, size.height / layout.height);
-
   return (
-    <div
-      data-testid="weather-card"
-      data-layout={way}
-      style={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        backgroundColor: "#d3dae3",
-        backgroundImage: `url(${SKY_URL})`,
-        backgroundSize: "cover",
-        color: INK,
-        fontFamily: "'Poppins', 'Montserrat', Arial, sans-serif",
-        lineHeight: 1.15,
+    <CardStage name="weather" banner={banner} onBannerDrawn={onBannerDrawn}>
+      {(way) => {
+        const layout = LAYOUTS[way];
+        return (
+          <>
+            <div style={box(layout.heading)}>
+              <Heading />
+            </div>
+
+            <ul
+              style={{
+                ...box(layout.days),
+                display: "grid",
+                gridTemplateColumns: `repeat(${layout.columns}, 1fr)`,
+                gridAutoRows: "minmax(0, 1fr)",
+                gap: "30px",
+                margin: 0,
+                padding: 0,
+                listStyle: "none",
+              }}
+            >
+              {weather.days.map((day) => (
+                <Day key={day.label} day={day} unit={weather.unit} />
+              ))}
+            </ul>
+          </>
+        );
       }}
-    >
-      <div
-        data-testid="weather-stage"
-        style={{
-          position: "absolute",
-          left: "50%",
-          top: "50%",
-          width: `${layout.width}px`,
-          height: `${layout.height}px`,
-          transform: `translate(-50%, -50%) scale(${scale})`,
-        }}
-      >
-        <div style={box(layout.heading)}>
-          <Heading />
-        </div>
-
-        <ul
-          style={{
-            ...box(layout.days),
-            display: "grid",
-            gridTemplateColumns: `repeat(${layout.columns}, 1fr)`,
-            gridAutoRows: "minmax(0, 1fr)",
-            gap: "30px",
-            margin: 0,
-            padding: 0,
-            listStyle: "none",
-          }}
-        >
-          {weather.days.map((day) => (
-            <Day key={day.label} day={day} unit={weather.unit} />
-          ))}
-        </ul>
-
-        {/* A new banner starts afresh, whatever became of the last. */}
-        {banner && (
-          <Sponsor key={banner.url} banner={banner} at={layout.banner} onDrawn={onBannerDrawn} />
-        )}
-      </div>
-    </div>
+    </CardStage>
   );
-}
-
-function box({ left, top, width, height }: Record<"left" | "top" | "width" | "height", number>) {
-  return {
-    position: "absolute",
-    left: `${left}px`,
-    top: `${top}px`,
-    width: `${width}px`,
-    height: `${height}px`,
-  } satisfies React.CSSProperties;
 }
 
 function Day({ day, unit }: { day: WeatherView["days"][number]; unit: WeatherView["unit"] }) {
@@ -166,52 +114,6 @@ function Day({ day, unit }: { day: WeatherView["days"][number]; unit: WeatherVie
         {condition}
       </div>
     </li>
-  );
-}
-
-/** A banner that cannot be shown leaves the sky where it was. */
-function Sponsor({
-  banner,
-  at,
-  onDrawn,
-}: {
-  banner: Banner;
-  at: Parameters<typeof box>[0];
-  onDrawn: () => void;
-}) {
-  const [broken, setBroken] = React.useState(false);
-  if (broken) return null;
-  const fitted: React.CSSProperties = {
-    display: "block",
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-  };
-  return (
-    <div data-testid="banner" style={box(at)}>
-      {banner.video ? (
-        <video
-          src={banner.url}
-          aria-label="Sponsor banner"
-          muted
-          autoPlay
-          loop
-          playsInline
-          style={fitted}
-          onPlaying={onDrawn}
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={banner.url}
-          alt="Sponsor banner"
-          style={fitted}
-          onLoad={onDrawn}
-          onError={() => setBroken(true)}
-        />
-      )}
-    </div>
   );
 }
 

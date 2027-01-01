@@ -259,16 +259,19 @@ shape (from 4:3 to 21:9 on a 16:9 TV) are stretched to cover the whole screen, s
 cut off. Portrait, square and banner shapes are shown whole, with black bars. A canvas keeps
 the fit set on each of its frames.
 
-## Weather breaks
+## Breaks
 
 Between the items of a playlist the screen can show the local weather for four days, with a
 sponsor's banner below: a picture, a GIF or a muted video. For video use H.264 MP4.
 The server decides how often and for how long. A break never cuts an item short, and canvases
 and empty screens get none.
 
-- Without internet the weather stays until it is 3 hours old, then breaks stop.
+Breaks also ask trivia questions, in turn with the weather, and show the right answer. A screen
+with no weather for its location gets trivia at every break.
+
+- Without internet the weather stays until it is 3 hours old. Trivia goes on.
 - After a restart there are no breaks until the player has reached the server again.
-- To switch them off for one screen, use **Screens** in the dashboard.
+- To switch breaks off for one screen, use **Screens** in the dashboard.
 
 ## Video and time zones
 

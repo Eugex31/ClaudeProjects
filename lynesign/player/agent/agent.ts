@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type { BreakPlan } from "../../src/lib/breaks/types";
 import { isOpen, parseHours, type ScreenHours } from "../../src/lib/hours/week";
 import type { NetworkPlan } from "../../src/lib/network/types";
+import type { TriviaPlan } from "../../src/lib/trivia/types";
 import { zonedNow } from "../../src/lib/player/schedule";
 import { viewOf } from "../../src/lib/weather/view";
 import type {
@@ -32,6 +33,7 @@ import {
   isNetworkPlan,
   isPairResponse,
   isSyncResponse,
+  isTriviaPlan,
   type HeartbeatBody,
   type PairResponse,
   type ServerResult,
@@ -99,6 +101,13 @@ type Session = {
    */
   breaks: BreakPlan | null;
   lastBreaks: BreakPlan | null;
+  /**
+   * The questions of the latest sync, asked for as long as the server is away,
+   * and those before them, whose card can still be on screen. Not kept on the
+   * card: without the server's time there is no telling whose sponsor is past.
+   */
+  trivia: TriviaPlan | null;
+  lastTrivia: TriviaPlan | null;
   /**
    * The network campaigns of the latest sync. Kept as the breaks are: without
    * the server's time there is no telling whether an ad's last day is past.
@@ -188,6 +197,8 @@ export function createAgent(deps: {
       storedFiles: [],
       breaks: null,
       lastBreaks: null,
+      trivia: null,
+      lastTrivia: null,
       network: null,
       adIds: new Set(),
       hours: null,
@@ -280,6 +291,8 @@ export function createAgent(deps: {
     // Before the update, whose clearing of the card must spare these files.
     if (s.breaks) s.lastBreaks = s.breaks;
     s.breaks = isBreakPlan(result.data.breaks) ? result.data.breaks : null;
+    if (s.trivia) s.lastTrivia = s.trivia;
+    s.trivia = isTriviaPlan(result.data.trivia) ? result.data.trivia : null;
     s.network = isNetworkPlan(result.data.network) ? result.data.network : null;
     for (const ad of s.network?.ads ?? []) s.adIds.add(ad.id);
     // A file the plans have dropped is about to be deleted from the card.
@@ -298,11 +311,14 @@ export function createAgent(deps: {
     if (s.fetchingAsides) return;
     s.fetchingAsides = true;
     await attempt("Downloading the sponsor banners and ads", async () => {
-      const files = [
-        ...(s.breaks?.sponsors ?? []).map((sponsor) => sponsor.logo),
-        ...(s.network?.ads ?? []).map((ad) => ad.media),
-      ];
-      for (const { mediaId, url } of files) {
+      // The weather and the trivia name the same banners.
+      const files = new Map(
+        [
+          ...sponsorsOf(s).map((sponsor) => sponsor.logo),
+          ...(s.network?.ads ?? []).map((ad) => ad.media),
+        ].map((file) => [file.mediaId, file]),
+      );
+      for (const { mediaId, url } of files.values()) {
         const { saved } = await media.ensureAside([{ id: mediaId, url }]);
         if (session !== s) return;
         if (saved.has(mediaId)) s.asides.add(mediaId);
@@ -338,6 +354,13 @@ export function createAgent(deps: {
       }));
   }
 
+  /** The sponsors of a question whose last day is not past, where the screen is. */
+  function triviaSponsors({ trivia }: Session, now: Date) {
+    if (!trivia || trivia.questions.length === 0) return [];
+    const today = zonedNow(now, trivia.timeZone).date;
+    return trivia.sponsors.filter((sponsor) => today <= sponsor.lastDay);
+  }
+
   /** The breaks as they are to be shown now, beside what is on screen. */
   function breaksNow(s: Session, content: PlayableContent): PlayerBreaks | null {
     // Without the server's time there is no telling how old the weather is, or
@@ -345,15 +368,19 @@ export function createAgent(deps: {
     const now = serverNow();
     if (!now || content.kind !== "playlist") return null;
     const weather = s.breaks ? viewOf(s.breaks.card, now) : null;
+    const trivia = s.trivia?.questions ?? [];
     const ads = adsNow(s, now);
-    // The server times both by the same settings.
-    const timing = s.breaks ?? s.network;
-    if (!timing || (!weather && ads.length === 0)) return null;
-    const sponsors = weather ? (s.breaks?.sponsors ?? []) : [];
+    // The server times all of them by the same settings.
+    const timing = s.breaks ?? s.trivia ?? s.network;
+    if (!timing || (!weather && trivia.length === 0 && ads.length === 0)) return null;
+    // Both plans name the same sponsors. Those of the trivia are held to their
+    // last day, which outlasts the weather.
+    const sponsors = weather ? (s.breaks?.sponsors ?? []) : triviaSponsors(s, now);
     return {
       everySeconds: timing.everySeconds,
       seconds: timing.seconds,
       weather,
+      trivia,
       sponsors: sponsors
         .filter(({ logo }) => s.asides.has(logo.mediaId))
         // A plan saved before there were videos says nothing of it.
@@ -681,6 +708,8 @@ export function createAgent(deps: {
           storedFiles: old.storedFiles,
           breaks: old.breaks,
           lastBreaks: old.lastBreaks,
+          trivia: old.trivia,
+          lastTrivia: old.lastTrivia,
           network: old.network,
           adIds: old.adIds,
           hours: old.hours,
@@ -734,7 +763,7 @@ function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId, adId }: Ai
   }
 
   if (sponsorId !== undefined) {
-    const known = [s.breaks, s.lastBreaks].some((plan) =>
+    const known = [s.breaks, s.lastBreaks, s.trivia, s.lastTrivia].some((plan) =>
       plan?.sponsors.some((sponsor) => sponsor.id === sponsorId),
     );
     return known ? { source: "break" as const, sponsorId } : null;
@@ -747,11 +776,16 @@ function creditFor(s: Session, { contentKey, mediaAssetId, sponsorId, adId }: Ai
   return { ...content.origin, source, mediaAssetId };
 }
 
+/** Every sponsor the latest sync named, for the weather or for trivia. */
+function sponsorsOf({ breaks, trivia }: Session) {
+  return [...(breaks?.sponsors ?? []), ...(trivia?.sponsors ?? [])];
+}
+
 /** The files the breaks and the ads need on the card. */
-function asideIds({ breaks, network }: Session): string[] {
+function asideIds(session: Session): string[] {
   return [
-    ...(breaks?.sponsors.map((sponsor) => sponsor.logo.mediaId) ?? []),
-    ...(network?.ads.map((ad) => ad.media.mediaId) ?? []),
+    ...sponsorsOf(session).map((sponsor) => sponsor.logo.mediaId),
+    ...(session.network?.ads.map((ad) => ad.media.mediaId) ?? []),
   ];
 }
 
