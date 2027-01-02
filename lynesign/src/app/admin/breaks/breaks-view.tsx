@@ -8,6 +8,7 @@ import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  setWeatherBreaksAction,
   startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 import {
@@ -155,6 +156,63 @@ export function BreakSettingsForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Stops the weather forecast on every screen, once confirmed, or starts it. */
+export function WeatherSwitch({ on }: { on: boolean }) {
+  const [confirming, setConfirming] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, startTransition] = React.useTransition();
+
+  function change() {
+    setError(null);
+    startTransition(async () => {
+      const result = await setWeatherBreaksAction(!on);
+      setConfirming(false);
+      if (result.error) setError(result.error);
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex items-center gap-3">
+        <p className="text-sm text-body">The weather forecast is {on ? "running" : "stopped"}.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending}
+          onClick={on ? () => setConfirming(true) : change}
+        >
+          {on ? "Stop weather" : "Start weather"}
+        </Button>
+      </div>
+
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Stop the weather forecast</DialogTitle>
+            <DialogDescription>
+              It leaves every screen of every customer within about a minute. Trivia, puzzles and
+              network campaigns go on.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="destructive" disabled={pending} onClick={change}>
+              Stop weather
+            </Button>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Keep it running
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

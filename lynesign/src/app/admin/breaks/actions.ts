@@ -6,6 +6,7 @@ import {
   saveBreakSettings,
   saveSponsor,
   setSponsorEnabled,
+  setWeatherBreaks,
   startSponsorUpload,
 } from "@/lib/platform/sponsors";
 
@@ -33,4 +34,8 @@ export async function setSponsorEnabledAction(id: string, enabled: boolean) {
 
 export async function saveBreakSettingsAction(everyMinutes: number, seconds: number) {
   return refreshed(saveBreakSettings(everyMinutes, seconds));
+}
+
+export async function setWeatherBreaksAction(on: boolean) {
+  return refreshed(setWeatherBreaks(on));
 }

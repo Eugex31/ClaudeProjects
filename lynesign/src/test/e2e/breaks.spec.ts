@@ -41,7 +41,7 @@ test.afterAll(async () => {
   for (const { logoKey } of await prisma.sponsor.findMany()) await storage.deleteObject(logoKey);
 });
 
-test("a sponsor is shown, counted, and gone once breaks are switched off", async ({
+test("a sponsor is shown, counted, and gone once the weather is switched off", async ({
   page: owner,
   browser,
   request,
@@ -104,12 +104,12 @@ test("a sponsor is shown, counted, and gone once breaks are switched off", async
   const day = format(parseISO(zonedNow(airedAt, TIME_ZONE).date), "d MMM yyyy");
   await expect(row.getByRole("listitem")).toHaveText([`${day}: 1`]);
 
-  // --- The customer switches the screen's breaks off ------------------------
+  // --- The customer switches the screen's weather off -----------------------
   await customer.goto("/screens");
   await customer.getByRole("link", { name: SCREEN_NAME, exact: true }).click();
-  await customer.getByRole("button", { name: `Turn breaks off for ${SCREEN_NAME}` }).click();
+  await customer.getByRole("button", { name: `Turn weather off for ${SCREEN_NAME}` }).click();
   await expect(
-    customer.getByRole("button", { name: `Turn breaks on for ${SCREEN_NAME}` }),
+    customer.getByRole("button", { name: `Turn weather on for ${SCREEN_NAME}` }),
   ).toBeVisible();
 
   expect(await fetchBreaks(request, deviceToken)).toBeNull();

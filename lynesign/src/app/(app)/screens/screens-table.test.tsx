@@ -20,6 +20,8 @@ function row(overrides: Partial<ScreenRow>): ScreenRow {
     nowPlaying: null,
     lowSpace: false,
     breaksEnabled: true,
+    triviaEnabled: true,
+    networkEnabled: true,
     hours: null,
     ...overrides,
   };

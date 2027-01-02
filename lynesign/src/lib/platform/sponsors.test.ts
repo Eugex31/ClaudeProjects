@@ -13,6 +13,7 @@ import {
   breakSettings,
   listSponsors,
   saveBreakSettings,
+  setWeatherBreaks,
   saveSponsor,
   setSponsorEnabled,
   sponsorCounts,
@@ -135,6 +136,7 @@ const guarded: [string, () => Promise<unknown>][] = [
   ["saveSponsor", () => saveSponsor(form({ uploadKey: uploadKey() }))],
   ["setSponsorEnabled", () => setSponsorEnabled("s1", false)],
   ["saveBreakSettings", () => saveBreakSettings(5, 20)],
+  ["setWeatherBreaks", () => setWeatherBreaks(false)],
 ];
 
 describe("who may manage breaks", () => {
@@ -173,19 +175,52 @@ describe("who may manage breaks", () => {
 });
 
 describe("break settings", () => {
-  it("are 3 minutes and 15 seconds until saved", async () => {
+  it("are 3 minutes and 15 seconds, with the weather on, until saved", async () => {
     signedIn = false;
 
-    expect(await breakSettings()).toEqual({ everyMinutes: 3, seconds: 15 });
+    expect(await breakSettings()).toEqual({ everyMinutes: 3, seconds: 15, weather: true });
+  });
+
+  it("stop and start the weather, logging both and keeping the timing", async () => {
+    await saveBreakSettings(5, 20);
+
+    expect(await setWeatherBreaks(false)).toEqual({});
+    expect(await breakSettings()).toEqual({ everyMinutes: 5, seconds: 20, weather: false });
+
+    // Saving the timing leaves the weather stopped.
+    await saveBreakSettings(10, 30);
+    expect(await breakSettings()).toEqual({ everyMinutes: 10, seconds: 30, weather: false });
+
+    expect(await setWeatherBreaks(true)).toEqual({});
+    expect((await breakSettings()).weather).toBe(true);
+    expect((await entries()).map((entry) => entry.action)).toEqual([
+      "breaks.settings",
+      "breaks.weather.off",
+      "breaks.settings",
+      "breaks.weather.on",
+    ]);
+  });
+
+  it("stop the weather before any timing is saved", async () => {
+    expect(await setWeatherBreaks(false)).toEqual({});
+
+    expect(await breakSettings()).toEqual({ everyMinutes: 3, seconds: 15, weather: false });
+  });
+
+  it("take only on or off for the weather", async () => {
+    expect(await setWeatherBreaks("no" as unknown as boolean)).toEqual({
+      error: "Choose on or off.",
+    });
+    expect(await prisma.breakSettings.count()).toBe(0);
   });
 
   it("are saved over one row, with an audit entry each time", async () => {
     expect(await saveBreakSettings(5, 20)).toEqual({});
     expect(await saveBreakSettings(10, 30)).toEqual({});
 
-    expect(await breakSettings()).toEqual({ everyMinutes: 10, seconds: 30 });
+    expect(await breakSettings()).toEqual({ everyMinutes: 10, seconds: 30, weather: true });
     expect(await prisma.breakSettings.findMany()).toEqual([
-      { id: "platform", everyMinutes: 10, seconds: 30 },
+      { id: "platform", everyMinutes: 10, seconds: 30, weather: true },
     ]);
     const logged = await entries();
     expect(logged).toHaveLength(2);

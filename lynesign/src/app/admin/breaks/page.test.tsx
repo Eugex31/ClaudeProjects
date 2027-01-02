@@ -44,7 +44,7 @@ const list = vi.fn(async () => [
     enabled: false,
   },
 ]);
-const settings = vi.fn(async () => ({ everyMinutes: 4, seconds: 25 }));
+const settings = vi.fn(async () => ({ everyMinutes: 4, seconds: 25, weather: true }));
 const counts = vi.fn(async () => [
   { sponsorId: "s1", day: "2026-12-28", count: 7 },
   { sponsorId: "s1", day: "2026-12-27", count: 5 },
@@ -61,6 +61,7 @@ vi.mock("@/app/admin/breaks/actions", () => ({
   saveSponsorAction: vi.fn(),
   setSponsorEnabledAction: vi.fn(),
   saveBreakSettingsAction: vi.fn(),
+  setWeatherBreaksAction: vi.fn(),
 }));
 vi.mock("@/app/(auth)/actions", () => ({ signOutAction: vi.fn() }));
 
@@ -97,6 +98,8 @@ describe("the admin breaks page", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Minutes between breaks").value).toBe("4");
     expect(screen.getByLabelText<HTMLInputElement>("Seconds each break lasts").value).toBe("25");
     expect(screen.getByRole("button", { name: "Add sponsor" })).toBeDefined();
+    expect(screen.getByText("The weather forecast is running.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Stop weather" })).toBeDefined();
 
     const acme = rowOf("Acme Coffee");
     expect(

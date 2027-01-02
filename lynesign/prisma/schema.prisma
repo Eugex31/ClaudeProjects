@@ -334,7 +334,12 @@ model Screen {
   /// Its own working hours, when not its location's. Null follows the location.
   hours               Json?
   /// Whether the screen shows breaks between its content.
+  /// Whether it shows the weather. Trivia and network campaigns have their own.
   breaksEnabled       Boolean      @default(true)
+  /// Whether it shows trivia questions and spot-the-difference puzzles.
+  triviaEnabled      Boolean      @default(true)
+  /// Whether it shows network campaigns. Only LyneSign's team changes it.
+  networkEnabled     Boolean      @default(true)
   canvasId            String?
   playlistId          String?
   pollIntervalSeconds Int          @default(60)
@@ -1033,6 +1038,8 @@ model BreakSettings {
   id           String @id
   everyMinutes Int    @default(3)
   seconds      Int    @default(15)
+  /// Whether screens show the weather forecast between their content.
+  weather      Boolean @default(true)
 }
 
 /// A Raspberry Pi LyneSign owns. Global: no `organizationId`, its customer is the

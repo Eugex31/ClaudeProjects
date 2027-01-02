@@ -52,6 +52,13 @@ describe("networkPlanFor", () => {
     });
   });
 
+  it("is null for a screen with campaigns switched off", async () => {
+    await networkCampaign({ endsOn: day("2026-11-03") });
+    const screen = await screenIn("TX");
+
+    expect(await networkPlanFor({ ...screen, networkEnabled: false }, NOW)).toBeNull();
+  });
+
   it("is null when there is nothing to show", async () => {
     await networkCampaign({ enabled: false });
     expect(await networkPlanFor(await screenIn("TX"), NOW)).toBeNull();

@@ -13,8 +13,8 @@ import { asBreakSponsor } from "./sponsor";
 import type { BreakPlan } from "./types";
 
 /**
- * The break plan for a screen, or null when it gets no breaks: they are switched
- * off, or there is no weather for its location. Never throws, because the screen
+ * The weather's break plan for a screen, or null when it gets none: its weather
+ * is switched off, stopped for every screen, or there is none for its location. Never throws, because the screen
  * is waiting for its content. The caller decides whether the content has room
  * for breaks at all.
  */
@@ -24,6 +24,8 @@ export async function breakPlanFor(
 ): Promise<BreakPlan | null> {
   if (!screen.breaksEnabled) return null;
   try {
+    const settings = await breakSettings();
+    if (!settings.weather) return null;
     const location = await forOrg(screen.organizationId).location.findUnique({
       where: { id: screen.locationId },
     });
@@ -33,10 +35,7 @@ export async function breakPlanFor(
 
     const state = stateCode(location.region);
     // A sponsor's first and last day are days where the screen is.
-    const [settings, sponsors] = await Promise.all([
-      breakSettings(),
-      activeSponsors(state, zonedNow(now, weather.timeZone).date),
-    ]);
+    const sponsors = await activeSponsors(state, zonedNow(now, weather.timeZone).date);
 
     return {
       everySeconds: settings.everyMinutes * 60,

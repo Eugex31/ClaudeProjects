@@ -8,7 +8,12 @@ import { storage } from "@/lib/storage";
 import { ExportForm } from "@/components/app/export-controls";
 import { Heading } from "@/components/app/heading";
 import { PageHeader } from "@/components/app/page-header";
-import { BreakSettingsForm, SponsorDialog, SponsorTable } from "@/app/admin/breaks/breaks-view";
+import {
+  BreakSettingsForm,
+  SponsorDialog,
+  SponsorTable,
+  WeatherSwitch,
+} from "@/app/admin/breaks/breaks-view";
 
 export const metadata = { title: "Breaks" };
 
@@ -48,8 +53,13 @@ export default async function AdminBreaksPage() {
       />
 
       <section className="space-y-3">
+        <Heading as="h2" lead="Weather" />
+        <WeatherSwitch on={settings.weather} />
+      </section>
+
+      <section className="space-y-3">
         <Heading as="h2" lead="How often" />
-        <BreakSettingsForm {...settings} />
+        <BreakSettingsForm everyMinutes={settings.everyMinutes} seconds={settings.seconds} />
       </section>
 
       <section className="space-y-3">

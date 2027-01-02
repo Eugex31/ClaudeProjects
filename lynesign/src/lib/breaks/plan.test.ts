@@ -101,6 +101,12 @@ describe("breakPlanFor", () => {
     expect(await breakPlanFor({ ...screen, breaksEnabled: false }, NOW)).toBeNull();
   });
 
+  it("is null while the weather is stopped for every screen", async () => {
+    await prisma.breakSettings.create({ data: { id: "platform", weather: false } });
+
+    expect(await breakPlanFor(await screenAt(), NOW)).toBeNull();
+  });
+
   it("is null when the location gets no weather", async () => {
     const screen = await screenAt({
       city: null,

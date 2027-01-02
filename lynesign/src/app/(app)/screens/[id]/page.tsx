@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { requireOrg } from "@/lib/auth/context";
+import { platformCan } from "@/lib/platform/permissions";
 import { can } from "@/lib/rbac/can";
 import { AutoRefresh } from "@/components/app/auto-refresh";
 import { PageHeader } from "@/components/app/page-header";
@@ -57,6 +58,9 @@ export default async function ScreenPage({ params }: { params: Promise<{ id: str
         canvases={canvases}
         canUpdate={can(ctx.actor, "screen.update")}
         canRemove={can(ctx.actor, "screen.delete")}
+        canSwitchCampaigns={
+          ctx.supportVisit && platformCan(ctx.user.platformRole, "network.manage")
+        }
       />
       <AutoRefresh />
     </div>

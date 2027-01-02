@@ -76,7 +76,7 @@ has nothing to show. This holds on a screen with nothing else to play too.
 ## Admin
 
 `/admin/trivia` gets a switch, "Spot the difference", on until switched off.
-A screen with breaks switched off gets none.
+A screen with trivia switched off gets none.
 
 ## How it reaches the Pi
 

@@ -4,6 +4,7 @@ import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  setWeatherBreaksAction,
   startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 
@@ -16,8 +17,10 @@ vi.mock("@/lib/platform/sponsors", () => ({
   saveSponsor: (form: FormData) => save(form),
   setSponsorEnabled: (id: string, enabled: boolean) => enable(id, enabled),
   saveBreakSettings: (every: number, seconds: number) => settings(every, seconds),
+  setWeatherBreaks: (on: boolean) => weather(on),
 }));
 const revalidate = vi.fn();
+const weather = vi.fn<(on: boolean) => Promise<object>>(async () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (path: string) => revalidate(path) }));
 
 beforeEach(() => {
@@ -39,6 +42,13 @@ describe("the breaks actions", () => {
 
     expect(startUpload).toHaveBeenCalledWith(64, "video/mp4");
     expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it("stops the weather and refreshes the page", async () => {
+    await setWeatherBreaksAction(false);
+
+    expect(weather).toHaveBeenCalledWith(false);
+    expect(revalidate).toHaveBeenCalledWith("/admin/breaks");
   });
 
   it("switches a sponsor and refreshes the page", async () => {

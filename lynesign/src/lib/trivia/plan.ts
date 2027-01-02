@@ -16,15 +16,15 @@ import { locationTimeZone } from "@/lib/player/screen-zone";
 import type { TriviaPlan } from "./types";
 
 /**
- * Null when the screen gets no trivia: its breaks are off, or there are no
- * questions and puzzles are off. Never throws, because the screen is waiting for
+ * Null when the screen gets no trivia: its trivia is switched off, or there are
+ * no questions and puzzles are off. Never throws, because the screen is waiting for
  * its content.
  */
 export async function triviaPlanFor(
-  screen: Pick<Screen, "id" | "organizationId" | "locationId" | "breaksEnabled">,
+  screen: Pick<Screen, "id" | "organizationId" | "locationId" | "triviaEnabled">,
   now: Date,
 ): Promise<TriviaPlan | null> {
-  if (!screen.breaksEnabled) return null;
+  if (!screen.triviaEnabled) return null;
   try {
     const location = await forOrg(screen.organizationId).location.findUnique({
       where: { id: screen.locationId },

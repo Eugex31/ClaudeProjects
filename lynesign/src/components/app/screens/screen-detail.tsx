@@ -6,6 +6,8 @@ import {
   removeScreen,
   setScreenBreaks,
   setScreenHours,
+  setScreenNetwork,
+  setScreenTrivia,
 } from "@/app/(app)/screens/actions";
 import { usePageOrganizationId } from "@/components/app/page-organization";
 import { RemoveButton } from "@/components/app/remove-button";
@@ -31,6 +33,8 @@ export interface ScreenDetailProps {
   canvases: NamedRow[];
   canUpdate: boolean;
   canRemove: boolean;
+  /** LyneSign's team, who alone switch network campaigns. */
+  canSwitchCampaigns: boolean;
 }
 
 /** Canvas first, to match `resolveScreenContent`, which checks the canvas tier
@@ -67,6 +71,52 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+/** One of a screen's switches, as a button to those who may change it. */
+function OnOff({
+  what,
+  screenName,
+  on,
+  canChange,
+  change,
+}: {
+  what: string;
+  screenName: string;
+  on: boolean;
+  canChange: boolean;
+  change: (on: boolean) => Promise<{ error?: string }>;
+}) {
+  const [switching, startSwitching] = React.useTransition();
+  const [error, setError] = React.useState<string | null>(null);
+  if (!canChange) return on ? "On" : "Off";
+
+  function flip() {
+    setError(null);
+    startSwitching(async () => {
+      const result = await change(!on);
+      if (result?.error) setError(result.error);
+    });
+  }
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={switching}
+        aria-label={`Turn ${what} ${on ? "off" : "on"} for ${screenName}`}
+        onClick={flip}
+      >
+        {on ? "On" : "Off"}
+      </Button>
+      {error ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** Everything about one screen, and every change that can be made to it. */
 export function ScreenDetail({
   screen,
@@ -75,21 +125,12 @@ export function ScreenDetail({
   canvases,
   canUpdate,
   canRemove,
+  canSwitchCampaigns,
 }: ScreenDetailProps) {
   const organizationId = usePageOrganizationId();
   const [previewing, setPreviewing] = React.useState(false);
   const [changing, setChanging] = React.useState(false);
-  const [switching, startSwitching] = React.useTransition();
-  const [breaksError, setBreaksError] = React.useState<string | null>(null);
   const place = locations.find((location) => location.id === screen.locationId);
-
-  function switchBreaks() {
-    setBreaksError(null);
-    startSwitching(async () => {
-      const result = await setScreenBreaks(organizationId, screen.id, !screen.breaksEnabled);
-      if (result?.error) setBreaksError(result.error);
-    });
-  }
 
   return (
     <div className="space-y-4">
@@ -160,28 +201,35 @@ export function ScreenDetail({
               hoursLabel(screen.hours)
             )}
           </Fact>
-          <Fact label="Breaks">
-            {canUpdate ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={switching}
-                aria-label={`Turn breaks ${screen.breaksEnabled ? "off" : "on"} for ${screen.name}`}
-                onClick={switchBreaks}
-              >
-                {screen.breaksEnabled ? "On" : "Off"}
-              </Button>
-            ) : screen.breaksEnabled ? (
-              "On"
-            ) : (
-              "Off"
-            )}
-            {breaksError ? (
-              <p role="alert" className="text-xs text-destructive">
-                {breaksError}
-              </p>
-            ) : null}
+          <Fact label="Weather">
+            <OnOff
+              what="weather"
+              screenName={screen.name}
+              on={screen.breaksEnabled}
+              canChange={canUpdate}
+              change={(on) => setScreenBreaks(organizationId, screen.id, on)}
+            />
           </Fact>
+          <Fact label="Trivia">
+            <OnOff
+              what="trivia"
+              screenName={screen.name}
+              on={screen.triviaEnabled}
+              canChange={canUpdate}
+              change={(on) => setScreenTrivia(organizationId, screen.id, on)}
+            />
+          </Fact>
+          {canSwitchCampaigns ? (
+            <Fact label="Network campaigns">
+              <OnOff
+                what="network campaigns"
+                screenName={screen.name}
+                on={screen.networkEnabled}
+                canChange
+                change={(on) => setScreenNetwork(organizationId, screen.id, on)}
+              />
+            </Fact>
+          ) : null}
         </Section>
       </div>
 

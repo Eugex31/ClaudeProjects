@@ -60,13 +60,20 @@ describe("triviaPlanFor", () => {
     expect((await triviaPlanFor(await screenAt(), NOW))!.spot).toBe(false);
   });
 
-  it("is null with neither, and for a screen with breaks off", async () => {
+  it("is null with neither, and for a screen with trivia off", async () => {
     await noPuzzles();
     const screen = await screenAt();
     expect(await triviaPlanFor(screen, NOW)).toBeNull();
 
     await question();
-    expect(await triviaPlanFor({ ...screen, breaksEnabled: false }, NOW)).toBeNull();
+    expect(await triviaPlanFor({ ...screen, triviaEnabled: false }, NOW)).toBeNull();
+  });
+
+  it("goes on for a screen with only its weather off", async () => {
+    const screen = await screenAt();
+
+    const weatherOff = { ...screen, breaksEnabled: false };
+    expect(await triviaPlanFor(weatherOff, NOW)).not.toBeNull();
   });
 
   it("carries the settings, the questions and the sponsors, with no weather", async () => {

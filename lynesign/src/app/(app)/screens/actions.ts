@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 
+import { platformCan } from "@/lib/platform/permissions";
 import { requireRole } from "@/lib/auth/context";
 import { stalePage } from "@/lib/auth/stale-page";
 import { withOrgTransaction } from "@/lib/db/tenant";
@@ -323,19 +324,15 @@ export async function setScreenContentSource(input: {
   return { ok: true };
 }
 
-/**
- * Switches the breaks between one screen's content on or off. Gated by
- * `requireRole("screen.update")`. The arguments arrive through a server action,
- * so neither is trusted to have its declared type, and the tenant facade makes
- * another organization's screen id match nothing.
- */
-export async function setScreenBreaks(
+/** Writes one of a screen's switches for `ctx`, and records the change. */
+async function switchScreen(
+  ctx: Awaited<ReturnType<typeof requireRole>>,
   pageOrganizationId: string,
   screenId: string,
   enabled: boolean,
+  field: "breaksEnabled" | "triviaEnabled" | "networkEnabled",
+  action: string,
 ): Promise<{ error?: string }> {
-  const ctx = await requireRole("screen.update");
-
   const stale = stalePage(ctx, pageOrganizationId);
   if (stale) return stale;
 
@@ -346,7 +343,7 @@ export async function setScreenBreaks(
 
   const { count } = await ctx.db.screen.updateMany({
     where: { id: screenId },
-    data: { breaksEnabled: enabled },
+    data: { [field]: enabled },
   });
   if (count === 0) return gone;
 
@@ -354,7 +351,7 @@ export async function setScreenBreaks(
     organizationId: ctx.organizationId,
     actorType: "USER",
     actorId: ctx.user.id,
-    action: "screen.setBreaks",
+    action,
     targetType: "Screen",
     targetId: screenId,
     metadata: { enabled },
@@ -362,6 +359,50 @@ export async function setScreenBreaks(
 
   revalidatePath("/screens");
   return {};
+}
+
+/**
+ * Switches the weather between one screen's content on or off. Gated by
+ * `requireRole("screen.update")`. The arguments arrive through a server action,
+ * so neither is trusted to have its declared type, and the tenant facade makes
+ * another organization's screen id match nothing.
+ */
+export async function setScreenBreaks(
+  pageOrganizationId: string,
+  screenId: string,
+  enabled: boolean,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+  const field = "breaksEnabled";
+  return switchScreen(ctx, pageOrganizationId, screenId, enabled, field, "screen.setBreaks");
+}
+
+/** Switches one screen's trivia and puzzles. Gated as {@link setScreenBreaks} is. */
+export async function setScreenTrivia(
+  pageOrganizationId: string,
+  screenId: string,
+  enabled: boolean,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+  const field = "triviaEnabled";
+  return switchScreen(ctx, pageOrganizationId, screenId, enabled, field, "screen.setTrivia");
+}
+
+/**
+ * Switches one screen's network campaigns. They are LyneSign's own ads, so only
+ * its team may, in an account they have opened.
+ */
+export async function setScreenNetwork(
+  pageOrganizationId: string,
+  screenId: string,
+  enabled: boolean,
+): Promise<{ error?: string }> {
+  const ctx = await requireRole("screen.update");
+  if (!ctx.supportVisit || !platformCan(ctx.user.platformRole, "network.manage")) {
+    return { error: "Only LyneSign's team can change that." };
+  }
+  const field = "networkEnabled";
+  return switchScreen(ctx, pageOrganizationId, screenId, enabled, field, "screen.setNetwork");
 }
 
 /**

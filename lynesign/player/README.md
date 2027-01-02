@@ -272,7 +272,7 @@ is a sponsor, the banner says "Sponsored By" above it.
 
 - Without internet the weather stays until it is 3 hours old. Trivia and puzzles go on.
 - After a restart there are no breaks until the player has reached the server again.
-- To switch breaks off for one screen, use **Screens** in the dashboard.
+- To switch the weather or trivia off for one screen, open it under **Screens** in the dashboard.
 
 ## Video and time zones
 

@@ -4,16 +4,18 @@ import { prisma } from "@/lib/db/root";
 import { forOrg } from "@/lib/db/tenant";
 import { assertCan } from "@/lib/rbac/can";
 import type { Action } from "@/lib/rbac/policy";
-import type { Role } from "@prisma/client";
+import type { PlatformRole, Role } from "@prisma/client";
 
 const ctx: {
-  user: { id: string; email: string; platformRole: null };
+  user: { id: string; email: string; platformRole: PlatformRole | null };
+  supportVisit: boolean;
   organizationId: string;
   role: "MANAGER";
   actor: { kind: "user"; userId: string; role: Role };
   db: ReturnType<typeof forOrg>;
 } = {
   user: { id: "", email: "", platformRole: null },
+  supportVisit: false,
   organizationId: "",
   role: "MANAGER",
   actor: { kind: "user", userId: "u1", role: "MANAGER" },
@@ -338,6 +340,119 @@ describe("setScreenBreaks", () => {
     expect((await set(undefined as unknown as string, false)).error).toBeTruthy();
     expect((await set(screen.id, "no" as unknown as boolean)).error).toBeTruthy();
     expect(await enabled(screen.id)).toBe(true);
+  });
+});
+
+describe("the trivia and network campaign switches of a screen", () => {
+  async function fixture(prefix: string) {
+    const org = await orgOnPlan(prefix, "GROWTH");
+    const location = await prisma.location.create({ data: { organizationId: org.id, name: "HQ" } });
+    const screen = await prisma.screen.create({
+      data: { organizationId: org.id, locationId: location.id, name: "Wall" },
+    });
+    ctx.organizationId = org.id;
+    ctx.db = forOrg(org.id);
+    ctx.actor = { kind: "user", userId: "u1", role: "CONTENT_MANAGER" };
+    return { org, screen };
+  }
+
+  /** Runs `act` as someone on LyneSign's team who opened the account. */
+  async function visiting<T>(platformRole: PlatformRole, act: () => Promise<T>): Promise<T> {
+    ctx.user.platformRole = platformRole;
+    ctx.supportVisit = true;
+    try {
+      return await act();
+    } finally {
+      ctx.user.platformRole = null;
+      ctx.supportVisit = false;
+    }
+  }
+
+  const find = (id: string) => prisma.screen.findUniqueOrThrow({ where: { id } });
+  const actions = () => import("@/app/(app)/screens/actions");
+  const logged = async (organizationId: string, action: string) =>
+    (
+      await prisma.auditLog.findMany({
+        where: { organizationId, action },
+        orderBy: { createdAt: "asc" },
+      })
+    ).map((entry) => entry.metadata);
+
+  it("switches trivia off and on again, leaving the weather, and records it", async () => {
+    const { org, screen } = await fixture("trv");
+    const { setScreenTrivia } = await actions();
+    const set = (on: boolean) => setScreenTrivia(ctx.organizationId, screen.id, on);
+
+    expect(await set(false)).toEqual({});
+    expect(await find(screen.id)).toMatchObject({ triviaEnabled: false, breaksEnabled: true });
+    expect(await set(true)).toEqual({});
+    expect((await find(screen.id)).triviaEnabled).toBe(true);
+    expect(await logged(org.id, "screen.setTrivia")).toEqual([
+      { enabled: false },
+      { enabled: true },
+    ]);
+  });
+
+  it("refuses trivia to a viewer, and for another organization's screen", async () => {
+    const { screen: theirs } = await fixture("trv-theirs");
+    await fixture("trv-mine");
+    const { setScreenTrivia } = await actions();
+
+    expect((await setScreenTrivia(ctx.organizationId, theirs.id, false)).error).toBeTruthy();
+    ctx.actor = { kind: "user", userId: "u1", role: "VIEWER" };
+    await expect(setScreenTrivia(ctx.organizationId, theirs.id, false)).rejects.toThrow(
+      /permission/i,
+    );
+    expect((await find(theirs.id)).triviaEnabled).toBe(true);
+  });
+
+  it.each(["OWNER", "MANAGER"] as const)(
+    "lets a visiting %s switch network campaigns, and records it",
+    async (role) => {
+      const { org, screen } = await fixture(`net-${role}`);
+      const { setScreenNetwork } = await actions();
+
+      const result = await visiting(role, () =>
+        setScreenNetwork(ctx.organizationId, screen.id, false),
+      );
+
+      expect(result).toEqual({});
+      expect((await find(screen.id)).networkEnabled).toBe(false);
+      expect(await logged(org.id, "screen.setNetwork")).toEqual([{ enabled: false }]);
+    },
+  );
+
+  it("keeps network campaigns from a customer, and from a visiting Support", async () => {
+    const { screen } = await fixture("net-refused");
+    ctx.actor = { kind: "user", userId: "u1", role: "OWNER" };
+    const { setScreenNetwork } = await actions();
+    const set = () => setScreenNetwork(ctx.organizationId, screen.id, false);
+
+    expect((await set()).error).toMatch(/LyneSign/);
+    expect((await visiting("SUPPORT", set)).error).toMatch(/LyneSign/);
+    // A team member outside a visit is a customer like any other.
+    ctx.user.platformRole = "OWNER";
+    expect((await set()).error).toMatch(/LyneSign/);
+    ctx.user.platformRole = null;
+    expect((await find(screen.id)).networkEnabled).toBe(true);
+  });
+
+  it.each([
+    ["a customer", null, false],
+    ["a visiting Owner", "OWNER", true],
+    ["a visiting Support", "SUPPORT", false],
+  ] as const)("offers the campaigns switch to %s: %s", async (_who, role, offered) => {
+    const { screen } = await fixture(`page-${role}`);
+    const { default: ScreenPage } = await import("@/app/(app)/screens/[id]/page");
+    const { ScreenDetail } = await import("@/components/app/screens/screen-detail");
+    const open = () => ScreenPage({ params: Promise.resolve({ id: screen.id }) });
+
+    const page = (await (role ? visiting(role, open) : open())) as ReactElement<{
+      children: ReactElement<{ canSwitchCampaigns?: boolean }>[];
+    }>;
+
+    const detail = page.props.children.find((child) => child?.type === ScreenDetail)!;
+    expect(detail.props.canSwitchCampaigns).toBe(offered);
   });
 });
 

@@ -6,11 +6,13 @@ import {
   SponsorDialog,
   SponsorTable,
   type SponsorRow,
+  WeatherSwitch,
 } from "@/app/admin/breaks/breaks-view";
 import {
   saveBreakSettingsAction,
   saveSponsorAction,
   setSponsorEnabledAction,
+  setWeatherBreaksAction,
   startSponsorUploadAction,
 } from "@/app/admin/breaks/actions";
 
@@ -22,6 +24,7 @@ vi.mock("@/app/admin/breaks/actions", () => ({
   })),
   setSponsorEnabledAction: vi.fn(async () => ({})),
   saveBreakSettingsAction: vi.fn(async () => ({})),
+  setWeatherBreaksAction: vi.fn(async () => ({})),
 }));
 
 beforeAll(() => {
@@ -294,5 +297,46 @@ describe("the sponsor table", () => {
     await click("Switch off Acme Coffee");
 
     expect(screen.getByRole("alert").textContent).toBe("That sponsor no longer exists.");
+  });
+});
+
+describe("WeatherSwitch", () => {
+  it("stops the weather only once confirmed", async () => {
+    render(<WeatherSwitch on />);
+
+    await click("Stop weather");
+    expect(setWeatherBreaksAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toMatch(/every screen/);
+
+    await click("Keep it running");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setWeatherBreaksAction).not.toHaveBeenCalled();
+
+    await click("Stop weather");
+    await act(async () => {
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Stop weather" }),
+      );
+    });
+    expect(setWeatherBreaksAction).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("starts it again at once", async () => {
+    render(<WeatherSwitch on={false} />);
+    expect(screen.getByText("The weather forecast is stopped.")).toBeDefined();
+
+    await click("Start weather");
+
+    expect(setWeatherBreaksAction).toHaveBeenCalledWith(true);
+  });
+
+  it("shows why the server refused", async () => {
+    vi.mocked(setWeatherBreaksAction).mockResolvedValueOnce({ error: "Choose on or off." });
+    render(<WeatherSwitch on={false} />);
+
+    await click("Start weather");
+
+    expect(screen.getByRole("alert").textContent).toContain("Choose on or off.");
   });
 });

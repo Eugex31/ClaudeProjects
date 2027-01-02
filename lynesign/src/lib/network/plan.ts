@@ -13,13 +13,15 @@ import { storage } from "@/lib/storage";
 import type { NetworkPlan } from "./types";
 
 /**
- * The plan for a screen, or null when no campaign is for it. A screen's weather
- * switch has no say. Never throws, because the screen is waiting for its content.
+ * The plan for a screen, or null when no campaign is for it or its campaigns are
+ * switched off. Its weather and trivia switches have no say. Never throws,
+ * because the screen is waiting for its content.
  */
 export async function networkPlanFor(
-  screen: Pick<Screen, "id" | "organizationId" | "locationId">,
+  screen: Pick<Screen, "id" | "organizationId" | "locationId" | "networkEnabled">,
   now: Date,
 ): Promise<NetworkPlan | null> {
+  if (!screen.networkEnabled) return null;
   try {
     const location = await forOrg(screen.organizationId).location.findUnique({
       where: { id: screen.locationId },

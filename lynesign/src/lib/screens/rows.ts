@@ -27,7 +27,10 @@ export interface ScreenRow {
   /** Label of what the player last reported, or null if it never has. */
   nowPlaying: string | null;
   lowSpace: boolean;
+  /** The weather's switch. */
   breaksEnabled: boolean;
+  triviaEnabled: boolean;
+  networkEnabled: boolean;
   /** Its own working hours, or null for those of its location. */
   hours: Week | null;
 }
@@ -114,6 +117,8 @@ export async function loadScreens(
     nowPlaying: nowPlayingLabel(reported[i], names),
     lowSpace: screen.lowSpace,
     breaksEnabled: screen.breaksEnabled,
+    triviaEnabled: screen.triviaEnabled,
+    networkEnabled: screen.networkEnabled,
     hours: parseWeek(screen.hours),
   }));
 }

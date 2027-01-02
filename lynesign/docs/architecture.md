@@ -1026,7 +1026,8 @@ refreshes, and with none the screen gets its card on a later sync.
 
 **Sync.** `GET /api/player/sync` carries `breaks: BreakPlan | null` (`src/lib/breaks/types.ts`)
 beside the content, and also when there is no playlist or nothing in it. It is null for a canvas,
-a blocked organization, a screen with breaks off and a location with no weather. Breaks are not
+a blocked organization, a screen with its weather off, weather stopped for every screen and a
+location with no weather. `trivia` and `network` have switches of their own. Breaks are not
 part of the content, so a new forecast never restarts it.
 
 **On the screen.** The program takes breaks only from a sync of its current run: after a restart
@@ -1039,12 +1040,16 @@ weather, trivia and puzzles follow one another without waiting, each network cam
 own minutes, and the logo shows only when nothing is due. Sponsor and campaign counts include
 these showings. The screen still reports that it plays no content.
 
-**Admin.** `/admin/breaks` (`breaks.manage`: Owner and Manager) edits sponsors and the two
+**Admin.** `/admin/breaks` (`breaks.manage`: Owner and Manager) stops and starts the weather for
+every screen (`BreakSettings.weather`; trivia, puzzles and campaigns go on), edits sponsors and the two
 numbers, and shows each sponsor's plays per day, in the screen's own time zone, for the last 30
 days. A banner is an MP4, GIF, PNG or JPEG of at most 20 MB (pictures 4000 pixels a side),
 uploaded straight to storage and judged by its own bytes; it has 1620 x 300 of a 1920 x 1080
-screen. Customers switch a
-screen's breaks on **Screens** (`screen.update`).
+screen. Each screen has three
+switches on its own page under **Screens**: the weather (`Screen.breaksEnabled`) and trivia with
+puzzles (`triviaEnabled`), which its customer changes (`screen.update`), and network campaigns
+(`networkEnabled`), which only an Owner or a Manager of LyneSign's team sees, in an account they
+have opened.
 
 **Counts.** A break reaches `POST /api/player/events` as `source: "break"` with a `sponsorId` and
 no content ids, and is stored as a `SponsorPlay`. The counts trust what screens report. Rows are

@@ -51,10 +51,10 @@ import { withRequestId } from "@/lib/logging";
  *
  * `breaks` is what to show between the items of that playlist, or on their own
  * when the screen has nothing to play. It is null with a canvas, for a blocked
- * organization, with breaks switched off and with no weather. `trivia` is the
- * questions for the same breaks. `network` is the network campaigns for this
- * screen, for the same answers, whether or not the screen takes breaks, or null
- * for none. Working any of them out never fails the sync.
+ * organization, with the weather switched off and with no weather. `trivia` is
+ * the questions and puzzles for the same breaks, and `network` the network
+ * campaigns for this screen. Each of the three has its own switch on the screen.
+ * Working any of them out never fails the sync.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {

@@ -26,7 +26,7 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SETTINGS_ID = "platform";
-const DEFAULT_SETTINGS = { everyMinutes: 3, seconds: 15 };
+const DEFAULT_SETTINGS = { everyMinutes: 3, seconds: 15, weather: true };
 
 const NOT_FOUND = "That sponsor no longer exists.";
 const NOT_UPLOADED = "The upload is not there. Try again.";
@@ -66,10 +66,15 @@ async function record(
   });
 }
 
-export async function breakSettings(): Promise<{ everyMinutes: number; seconds: number }> {
+export async function breakSettings(): Promise<{
+  everyMinutes: number;
+  seconds: number;
+  /** Whether screens show the weather forecast. */
+  weather: boolean;
+}> {
   const row = await prisma.breakSettings.findUnique({
     where: { id: SETTINGS_ID },
-    select: { everyMinutes: true, seconds: true },
+    select: { everyMinutes: true, seconds: true, weather: true },
   });
   return row ?? { ...DEFAULT_SETTINGS };
 }
@@ -321,6 +326,23 @@ export async function saveBreakSettings(
       update: settings,
     });
     await record(tx, caller.id, "breaks.settings", "BreakSettings", SETTINGS_ID, settings);
+  });
+  return {};
+}
+
+/** Stops the weather forecast on every screen, or starts it again. */
+export async function setWeatherBreaks(on: boolean): Promise<{ error?: string }> {
+  const caller = await requirePlatform("breaks.manage");
+  if (typeof on !== "boolean") return { error: "Choose on or off." };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.breakSettings.upsert({
+      where: { id: SETTINGS_ID },
+      create: { id: SETTINGS_ID, weather: on },
+      update: { weather: on },
+    });
+    const action = on ? "breaks.weather.on" : "breaks.weather.off";
+    await record(tx, caller.id, action, "BreakSettings", SETTINGS_ID, {});
   });
   return {};
 }
