@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db/root";
 import { newDeviceToken } from "@/lib/pairing";
 import { holdScreen } from "@/lib/removal";
-import { NotFoundError, ValidationError, toProblem } from "@/lib/errors";
+import { NotFoundError, TooManyTriesError, ValidationError, toProblem } from "@/lib/errors";
 import { withRequestId } from "@/lib/logging";
+import { addressOf, takeTry, tooManyTries } from "@/lib/rate-limit";
 
 /**
  * `POST /api/player/pair` -- a player exchanges a one-time pairing code for a
@@ -15,7 +16,8 @@ import { withRequestId } from "@/lib/logging";
  * client with an explicit `where: { pairingCode }`. On success the pairing code
  * is consumed (set to null), `deviceTokenHash` is stored (never the raw token),
  * and the screen goes `ONLINE`. A LyneSign Pi that held the screen is left
- * without one. An unrecognized code is a 404 problem.
+ * without one. An unrecognized code is a 404 problem, and an address that has
+ * sent too many of those gets a 429.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -27,6 +29,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           : "";
       if (!pairingCode) {
         throw new ValidationError("A pairing code is required.");
+      }
+
+      const attempt = takeTry("pair", addressOf(req.headers));
+      if (!attempt) {
+        throw new TooManyTriesError(tooManyTries("pair"));
       }
 
       const screen = await prisma.screen.findUnique({ where: { pairingCode } });
@@ -72,6 +79,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         });
       });
 
+      attempt.giveBack();
       log.info({ screenId: screen.id }, "screen paired");
       return NextResponse.json({
         deviceToken: raw,

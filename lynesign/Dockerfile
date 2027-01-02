@@ -12,16 +12,30 @@ FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate
-RUN npm run build
+# Next loads every route while building, and the database and storage clients stop
+# without their settings. These stand in for this one command and are not kept.
+RUN DATABASE_URL="postgresql://build:build@127.0.0.1:1/build" \
+    STORAGE_BUCKET=build STORAGE_ACCESS_KEY_ID=build STORAGE_SECRET_ACCESS_KEY=build \
+    npm run build
 
 # ---- web: Next.js standalone server ----
 FROM base AS web
 ENV NODE_ENV=production
+# Listen on every address: Docker sets HOSTNAME to the container's id.
+ENV HOSTNAME=0.0.0.0
 COPY --from=build /app/public ./public
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# An uploaded player release is checked against this. The private half never leaves the builder.
+COPY --from=build /app/player/release-key.pub ./player/release-key.pub
 EXPOSE 3000
 CMD ["node", "server.js"]
+
+# ---- backup: nightly database dump to S3, and the restore ----
+FROM postgres:18-alpine AS backup
+RUN apk add --no-cache rclone
+COPY --chmod=755 deploy/backup/ /usr/local/bin/
+CMD ["backup-nightly.sh"]
 
 # ---- worker: background engine, needs the full node_modules tree ----
 # (the Next.js standalone output above only traces dependencies actually

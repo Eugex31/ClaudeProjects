@@ -103,6 +103,11 @@ no JWT session anywhere.
   creates the `User` and adds a `Membership` with the invitation's role.
 - **Password reset.** Forgot / reset issues a single-use token, and a successful reset
   deletes every `Session` for that user.
+- **Attempt limits** (`src/lib/rate-limit.ts`), per address and in the memory of the one web
+  process: 10 wrong passwords, 10 wrong pairing codes or 10 wrong license codes in 15 minutes,
+  10 sign-ups or 5 password reset requests in an hour. Routes answer 429 `too_many_tries`. The
+  address is the last of `x-forwarded-for`, which the proxy writes and Next fills in from the
+  socket without one. Loopback is never limited, so development and the browser tests are not.
 
 ## Authorization
 
@@ -1222,7 +1227,34 @@ git-ignored.
 
 ## Deployment
 
-`docker-compose.yml` describes the production-parity topology:
+**The live site** is `docker-compose.prod.yml` on one Linux server, with the media in S3
+(plan: [`specs/2027-01-02-hosting-design.md`](specs/2027-01-02-hosting-design.md)). Settings come
+from a `.env` beside it ([`../deploy/env.example`](../deploy/env.example)). Only Caddy is reachable
+from outside, on 80 and 443; it keeps the certificate itself. `deploy/postgres-init` creates
+`lynesign_app` with the password from `.env`. The `backup` service dumps the database as the
+superuser every night (row-level security would stop a dump by the app's role) to
+`BACKUP_BUCKET`, and keeps 30 days.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml run --rm backup backup.sh          # a backup now
+docker compose -f docker-compose.prod.yml run --rm backup restore.sh         # list them
+docker compose -f docker-compose.prod.yml run --rm backup restore.sh NAME    # into lynesign_restore
+```
+
+To make a backup the live database, `stop web worker`, then `restore.sh NAME --replace`, then
+`up -d`. The replaced database is kept under another name.
+
+The first Owner and the plans come from the seed, with the password typed, not saved:
+
+```bash
+read -rs SEED_SUPERADMIN_PASSWORD && export SEED_SUPERADMIN_PASSWORD
+docker compose -f docker-compose.prod.yml run --rm -e SEED_SUPERADMIN_EMAIL=you@example.com \
+  -e SEED_SUPERADMIN_PASSWORD worker npx tsx prisma/seed.ts
+```
+
+`docker-compose.yml` is the developer's production-parity topology, with its passwords in the
+file. It is not for a server:
 
 - **`postgres`** (`postgres:18-alpine`), data on a named volume, host port 5433. It mounts
   `docker/postgres-init/` at `/docker-entrypoint-initdb.d/`, whose `01-app-role.sql` creates

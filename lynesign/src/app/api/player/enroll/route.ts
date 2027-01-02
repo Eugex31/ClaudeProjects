@@ -2,9 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { readCapped } from "@/lib/devices/read-body";
-import { NotFoundError, ValidationError, toProblem } from "@/lib/errors";
+import { NotFoundError, TooManyTriesError, ValidationError, toProblem } from "@/lib/errors";
 import { withRequestId } from "@/lib/logging";
 import { enrolDevice } from "@/lib/platform/devices";
+import { addressOf, takeTry, tooManyTries } from "@/lib/rate-limit";
 
 const MAX_BODY_BYTES = 8 * 1024; // a code, a serial number and a token are far less
 
@@ -31,7 +32,8 @@ async function readJson(req: NextRequest): Promise<unknown> {
  *
  * There is no session: the code is what lets the Pi in. A Pi already paired with
  * a screen sends that screen's token too, and keeps playing it. A code that is
- * unknown, used or cancelled is a 404 problem.
+ * unknown, used or cancelled is a 404 problem, and an address that has sent too
+ * many of those gets a 429.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -42,10 +44,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
       const { code, serial, screenToken } = parsed.data;
 
+      const attempt = takeTry("enrol", addressOf(req.headers));
+      if (!attempt) {
+        throw new TooManyTriesError(tooManyTries("enrol"));
+      }
       const reply = await enrolDevice({ code, serial, screenToken: screenToken ?? null });
       if (!reply) {
         throw new NotFoundError("That license code was not recognized.");
       }
+      attempt.giveBack();
 
       log.info({ serial }, "device enrolled");
       return NextResponse.json(reply);

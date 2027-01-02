@@ -325,6 +325,10 @@ describe("enrolling", () => {
     const unreachable = {
       error: "The server could not be reached. Check the address and the network.",
     };
+    server.enrol = async () => problem(429, "too_many_tries");
+    expect(await fleet.enrol(SERVER, CODE)).toEqual({
+      error: "Too many tries. Wait 15 minutes and try again.",
+    });
     server.enrol = async () => new Response("<html></html>");
     expect(await fleet.enrol(SERVER, CODE)).toEqual(unreachable);
     server.down = true;

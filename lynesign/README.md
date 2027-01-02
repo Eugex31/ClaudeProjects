@@ -88,6 +88,10 @@ re-paired, and integration credentials must be re-entered.
 
 ## Deploying
 
+The live site runs from [`docker-compose.prod.yml`](docker-compose.prod.yml): see
+[Deployment](docs/architecture.md#deployment). The rest of this section is about upgrades and the
+developer's compose file.
+
 See [`docs/architecture.md`](docs/architecture.md) and
 [`docker-compose.yml`](docker-compose.yml). The topology is a `postgres` service, a
 one-shot `migrate` service, the `web` server (Next.js standalone), and the `worker`

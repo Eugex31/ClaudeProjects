@@ -1,0 +1,125 @@
+# The live site: https in front, the database reachable by nothing outside, every
+# secret read from a .env beside this file (see deploy/env.example), and the media
+# in S3. docker-compose.yml is the developer's version and is not for a server.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# TENANT ISOLATION: the app connects as `lynesign_app`, which is not a superuser,
+# because a superuser skips row-level security. Only the backup connects as the
+# superuser, and for that very reason: it has to read every row.
+name: lynesign
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-app: &app
+  restart: unless-stopped
+  logging: *logging
+  environment:
+    DATABASE_URL: postgresql://lynesign_app:${APP_DB_PASSWORD:?}@postgres:5432/lynesign?schema=public
+    AUTH_URL: ${SITE_URL:-https://${SITE_HOST:?}}
+    AUTH_SECRET: ${AUTH_SECRET:?}
+    APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+    EMAIL_SERVER: ${EMAIL_SERVER:?}
+    EMAIL_FROM: ${EMAIL_FROM:-LyneSign <no-reply@lynesign.com>}
+    WEATHER_USER_AGENT: ${WEATHER_USER_AGENT:-LyneSign-signage}
+    STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+    STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+    STORAGE_BUCKET: ${STORAGE_BUCKET:?}
+    STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?}
+    STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_HOST: ${SITE_HOST:?}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: lynesign
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+      POSTGRES_DB: lynesign
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Runs once, when the database is first created.
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: while the database is first being set up it listens on its socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lynesign", "-d", "lynesign"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    build: { context: ., target: worker }
+    command: npx prisma migrate deploy
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    build: { context: ., target: web }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    build: { context: ., target: worker }
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  backup:
+    build: { context: ., target: backup }
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    environment:
+      PGHOST: postgres
+      PGUSER: lynesign
+      PGPASSWORD: ${DB_ADMIN_PASSWORD:?}
+      PGDATABASE: lynesign
+      BACKUP_BUCKET: ${BACKUP_BUCKET:?}
+      # rclone's "backup:" remote: the same S3 account and key as the media.
+      RCLONE_CONFIG_BACKUP_TYPE: s3
+      RCLONE_CONFIG_BACKUP_PROVIDER: ${BACKUP_PROVIDER:-AWS}
+      RCLONE_CONFIG_BACKUP_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      RCLONE_CONFIG_BACKUP_REGION: ${STORAGE_REGION:-us-east-1}
+      RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?}
+      RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?}
+      RCLONE_CONFIG_BACKUP_NO_CHECK_BUCKET: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

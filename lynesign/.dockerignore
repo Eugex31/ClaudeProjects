@@ -4,3 +4,13 @@ node_modules
 .env
 .env.local
 npm-debug.log*
+.env.*
+*.pem
+.claude
+.pgdata
+.minio
+test-results
+playwright-report
+player/dist
+player/release
+tsconfig.tsbuildinfo

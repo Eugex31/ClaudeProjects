@@ -15,7 +15,10 @@ import { isReleaseVersion } from "../../src/lib/releases/format";
 import type { HelperRequest, NoDisplayNote, PlayerState } from "../shared/protocol";
 import { ALREADY_PAIRED, type createAgent } from "./agent";
 import { readBootId } from "./report";
-import { createServerClient } from "./server-client";
+import {
+  createServerClient,
+  TOO_MANY_TRIES,
+} from "./server-client";
 import { createStore } from "./store";
 
 /** Holds the Pi's key. Unpairing never removes it. */
@@ -114,6 +117,7 @@ export function createFleet(deps: {
       token,
     );
     if (result.kind === "rejected") return { error: "That license code was not recognized." };
+    if (result.kind === "unreachable" && result.limited) return { error: TOO_MANY_TRIES };
     if (result.kind !== "ok") return { error: NOT_REACHED };
 
     const next = { serverUrl: server, deviceKey: result.data.deviceKey };

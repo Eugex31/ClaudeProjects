@@ -19,7 +19,8 @@ export type ServerResult<T> =
   | { kind: "ok"; data: T; serverTime?: number }
   | { kind: "unpaired" }
   | { kind: "rejected"; status: number }
-  | { kind: "unreachable" };
+  /** `limited`: the server answered that there were too many tries. */
+  | { kind: "unreachable"; limited?: true };
 
 export type PairResponse = {
   deviceToken: string;
@@ -34,6 +35,9 @@ const SOURCES = ["campaign", "schedule", "canvas", "playlist", "none"];
 const MAX_BREAK_SECONDS = 600;
 /** The form of id the server accepts in a play record. */
 const RECORD_ID = /^c[a-z0-9]{8,}$/i;
+
+/** What a pairing or enrolment says when the server will take no more for now. */
+export const TOO_MANY_TRIES = "Too many tries. Wait 15 minutes and try again.";
 
 export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
   const base = serverUrl.trim().replace(/\/+$/, "");
@@ -74,6 +78,9 @@ export function createServerClient(serverUrl: string, fetchImpl: typeof fetch) {
       return { kind: "unpaired" };
     }
     if (REJECTED.includes(status)) return { kind: "rejected", status };
+    if (status === 429 && isRecord(body) && body.type === "too_many_tries") {
+      return { kind: "unreachable", limited: true };
+    }
     return { kind: "unreachable" };
   }
 

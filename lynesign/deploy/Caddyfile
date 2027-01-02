@@ -1,0 +1,6 @@
+# Gets and renews the certificate for SITE_HOST by itself, and sends http to https.
+# It writes x-forwarded-for itself, which the attempt limits go by.
+{$SITE_HOST} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}

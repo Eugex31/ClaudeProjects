@@ -5,9 +5,11 @@
  */
 
 import type { ComponentType } from "react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, it, expect, vi } from "vitest";
 
+import { requestPasswordReset } from "@/app/(auth)/actions";
 import ForgotPasswordPage from "@/app/(auth)/forgot-password/page";
 import AcceptInvitePage from "@/app/(auth)/invite/[token]/page";
 import LoginPage from "@/app/(auth)/login/page";
@@ -46,5 +48,21 @@ describe("auth forms submitted before the page script loads", () => {
     const form = root.querySelector("form")!;
     expect(Array.from(form.querySelectorAll("input"), (input) => input.name)).toEqual(fields);
     expect(form.method).toBe("post");
+  });
+});
+
+describe("forgot password", () => {
+  it("says so, instead of claiming an email went, when there were too many tries", async () => {
+    const refused = "Too many tries. Wait 60 minutes and try again.";
+    vi.mocked(requestPasswordReset).mockResolvedValueOnce({ error: refused });
+    const view = render(<ForgotPasswordPage />);
+    fireEvent.change(view.getByLabelText("Email"), { target: { value: "a@b.com" } });
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Send reset link" }));
+    });
+
+    expect(view.getByRole("alert").textContent).toBe(refused);
+    expect(view.queryByRole("status")).toBeNull();
+    cleanup();
   });
 });

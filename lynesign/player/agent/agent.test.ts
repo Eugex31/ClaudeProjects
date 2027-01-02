@@ -251,6 +251,10 @@ describe("pairing", () => {
     expect(await agent.pair(SERVER, "WRONG")).toEqual({
       error: "That pairing code was not recognized.",
     });
+    server.pair = async () => problem(429, "too_many_tries");
+    expect(await agent.pair(SERVER, "CODE")).toEqual({
+      error: "Too many tries. Wait 15 minutes and try again.",
+    });
     server.pair = async () => new Response("<html></html>");
     expect(await agent.pair(SERVER, "CODE")).toEqual(unreachable);
     server.goOffline();

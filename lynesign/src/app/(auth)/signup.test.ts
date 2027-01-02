@@ -1,7 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
 import { prisma } from "@/lib/db/root";
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ set: vi.fn(), get: vi.fn() }) }));
+/** Where the requests of a test come from. Unset, as on this computer. */
+const from = vi.hoisted(() => ({ address: "" }));
+const requestHeaders = async () => new Headers(from.address ? { "x-forwarded-for": from.address } : {});
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ set: vi.fn(), get: vi.fn() }),
+  headers: requestHeaders,
+}));
 const redirectMock = vi.fn(() => {
   throw new Error("REDIRECT");
 });
@@ -47,5 +53,27 @@ describe("signUp", () => {
     b.set("organizationName", "B");
     const res = await signUp(b);
     expect(res.error).toMatch(/already exists/);
+  });
+});
+
+describe("signUp attempt limit", () => {
+  it("creates nothing after ten accounts from one address in an hour", async () => {
+    const { signUp } = await import("@/app/(auth)/actions");
+    const stamp = Date.now();
+    const form = (n: number) => {
+      const fd = new FormData();
+      fd.set("name", "Dana");
+      fd.set("email", `many-${stamp}-${n}@x.com`);
+      fd.set("password", "correcthorsebattery");
+      fd.set("organizationName", `Many ${n}`);
+      return fd;
+    };
+    from.address = "203.0.113.20";
+    for (let n = 0; n < 10; n += 1) await expect(signUp(form(n))).rejects.toThrow("REDIRECT");
+
+    expect(await signUp(form(10))).toEqual({
+      error: "Too many tries. Wait 60 minutes and try again.",
+    });
+    expect(await prisma.user.count({ where: { email: `many-${stamp}-10@x.com` } })).toBe(0);
   });
 });

@@ -21,6 +21,9 @@ export default defineConfig({
   test: {
     environment: "node",
     fileParallelism: false,
+    // Many tests hash passwords and load whole pages against a real database.
+    // On a busy computer those pass the default 5 seconds without being stuck.
+    testTimeout: 20_000,
     // The Playwright specs under src/test/e2e are *.spec.ts too; keep vitest
     // from collecting them (they import @playwright/test and drive a browser).
     // `.claude/worktrees/**` holds Claude Code's throwaway git worktrees, which

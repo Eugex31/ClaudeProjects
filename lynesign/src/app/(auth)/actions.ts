@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Prisma, PlanKey, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/root";
+import { takeActionTry, tooManyTries } from "@/lib/rate-limit";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import {
   createCredentialsSession,
@@ -49,6 +50,8 @@ export async function signUp(formData: FormData): Promise<{ error?: string }> {
     return { error: parsed.error.issues[0]?.message ?? "Check your details." };
   }
   const { name, email, password, organizationName } = parsed.data;
+
+  if (!(await takeActionTry("signUp"))) return { error: tooManyTries("signUp") };
 
   const slug = await uniqueOrgSlug(organizationName);
   const hashedPassword = await hashPassword(password);
@@ -114,6 +117,9 @@ export async function signInWithPassword(
   const parsed = signInSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ...SIGN_IN_FAILED };
 
+  const attempt = await takeActionTry("signIn");
+  if (!attempt) return { error: tooManyTries("signIn") };
+
   const user = await prisma.user.findUnique({
     where: { email: parsed.data.email.toLowerCase() },
   });
@@ -124,6 +130,8 @@ export async function signInWithPassword(
   ) {
     return { ...SIGN_IN_FAILED };
   }
+  // Only wrong passwords count against an address that a whole office may share.
+  attempt.giveBack();
 
   if (user.mustResetPassword) redirect("/forgot-password?forced=1");
 
@@ -177,12 +185,14 @@ export async function signOutAction(): Promise<void> {
  */
 export async function requestPasswordReset(
   formData: FormData,
-): Promise<{ ok: true }> {
+): Promise<{ ok: true } | { error: string }> {
   const parsed = signInSchema
     .pick({ email: true })
     .safeParse(Object.fromEntries(formData));
 
   if (parsed.success) {
+    // Each one sends an email, so each one counts.
+    if (!(await takeActionTry("passwordReset"))) return { error: tooManyTries("passwordReset") };
     const email = parsed.data.email.toLowerCase();
     const user = await prisma.user.findUnique({ where: { email } });
     if (user && !user.platformRemovedAt) {

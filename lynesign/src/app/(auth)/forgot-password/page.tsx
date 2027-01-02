@@ -13,15 +13,18 @@ function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     const fd = new FormData();
     fd.set("email", email);
-    await requestPasswordReset(fd);
+    const result = await requestPasswordReset(fd);
     setSubmitting(false);
-    setSent(true);
+    const refused = result && "error" in result ? result.error : null;
+    setError(refused);
+    setSent(refused === null);
   }
 
   return (
@@ -49,6 +52,15 @@ function ForgotPasswordForm() {
           className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800"
         >
           {SENT_MESSAGE}
+        </p>
+      ) : null}
+
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-800"
+        >
+          {error}
         </p>
       ) : null}
 

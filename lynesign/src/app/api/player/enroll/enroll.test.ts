@@ -257,3 +257,24 @@ describe("POST /api/player/enroll", () => {
     expect(await prisma.device.count()).toBe(0);
   });
 });
+
+describe("POST /api/player/enroll attempt limit", () => {
+  const from = (address: string, code: string) =>
+    POST(
+      new NextRequest("http://x/api/player/enroll", {
+        method: "POST",
+        headers: { "x-forwarded-for": address },
+        body: JSON.stringify({ code, serial: "10000000abcdef01" }),
+      }),
+    );
+
+  it("refuses an address after ten wrong codes, even with a right one", async () => {
+    const { code } = await makeCode();
+    for (let i = 0; i < 10; i += 1) {
+      expect((await from("203.0.113.40", "WRONGCODE234")).status).toBe(404);
+    }
+
+    expect((await from("203.0.113.40", code)).status).toBe(429);
+    expect((await from("203.0.113.41", code)).status).toBe(200);
+  });
+});

@@ -37,6 +37,7 @@ import {
   type HeartbeatBody,
   type PairResponse,
   type ServerResult,
+  TOO_MANY_TRIES,
 } from "./server-client";
 import type { createStore } from "./store";
 
@@ -652,6 +653,7 @@ export function createAgent(deps: {
       try {
         const result = await createServerClient(address, deps.fetch).pair(code);
         if (result.kind === "rejected") return { error: NOT_RECOGNIZED };
+        if (result.kind === "unreachable" && result.limited) return { error: TOO_MANY_TRIES };
         if (result.kind !== "ok") return { error: NOT_REACHED };
 
         // Must not delete what is written next.

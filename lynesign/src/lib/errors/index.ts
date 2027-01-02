@@ -49,6 +49,10 @@ export class ConflictError extends AppError {
   code = "conflict";
   httpStatus = 409;
 }
+export class TooManyTriesError extends AppError {
+  code = "too_many_tries";
+  httpStatus = 429;
+}
 
 const TITLES: Record<number, string> = {
   401: "Not signed in",
@@ -57,6 +61,7 @@ const TITLES: Record<number, string> = {
   404: "Not found",
   409: "Conflict",
   422: "Check your input",
+  429: "Too many tries",
   500: "Server error",
 };
 
