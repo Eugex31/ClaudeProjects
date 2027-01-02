@@ -261,6 +261,7 @@ describe("App", () => {
           seconds: 15,
           weather: { unit: "F", days: [] },
           trivia: [],
+          spot: false,
           sponsors: [],
           ads: [],
         },
@@ -448,6 +449,7 @@ describe("App", () => {
   });
 
   const BREAKS: PlayerBreaks = {
+    spot: false,
     everySeconds: 15,
     seconds: 5,
     weather: {

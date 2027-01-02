@@ -39,6 +39,7 @@ const pi: DeviceDetail = {
     temperatureC: 51.5,
     throttled: 0x50005,
     freeBytes: 5 * 1024 ** 3,
+    memoryBytes: 3_980_000_000,
     network: { type: "wifi", ip: "192.168.1.20" },
     tv: { make: "SAM", model: "QM43 reported", width: 3840, height: 2160 },
     screenId: "s1",
@@ -137,6 +138,7 @@ describe("the page of one device", () => {
     expect(fact(report, "Temperature")).toBe("51.5 °C");
     expect(fact(report, "Low power")).toBe("Yes, now");
     expect(fact(report, "Overheating")).toBe("No");
+    expect(fact(report, "RAM")).toBe("4 GB");
     expect(fact(report, "Free space")).toBe("5 GB");
     expect(fact(report, "Network")).toBe("Wi-Fi");
     expect(fact(report, "Local address")).toBe("192.168.1.20");

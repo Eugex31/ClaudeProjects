@@ -24,6 +24,7 @@ const overview = vi.fn(async () => ({
   categories: [9, 22],
   collectedAt: new Date("2027-01-01T12:00:00Z") as Date | null,
   onHand: 1234,
+  spotDifference: true,
 }));
 const row = (over = {}) => ({
   id: "q1",
@@ -46,7 +47,9 @@ vi.mock("@/lib/platform/trivia", () => ({
 }));
 const switchQuestion = vi.fn(async (): Promise<{ error?: string }> => ({}));
 const saveCategories = vi.fn(async (): Promise<{ error?: string }> => ({}));
+const switchSpot = vi.fn(async (): Promise<{ error?: string }> => ({}));
 vi.mock("./actions", () => ({
+  setSpotDifferenceAction: (...args: unknown[]) => switchSpot(...(args as [])),
   setTriviaQuestionEnabledAction: (...args: unknown[]) => switchQuestion(...(args as [])),
   saveTriviaCategoriesAction: (...args: unknown[]) => saveCategories(...(args as [])),
 }));
@@ -100,7 +103,12 @@ describe("the admin trivia page", () => {
   });
 
   it("says so before anything was collected", async () => {
-    overview.mockResolvedValueOnce({ categories: [9], collectedAt: null, onHand: 0 });
+    overview.mockResolvedValueOnce({
+      categories: [9],
+      collectedAt: null,
+      onHand: 0,
+      spotDifference: true,
+    });
     list.mockResolvedValueOnce({ rows: [], total: 0, page: 1, pages: 1 });
 
     render(await page());
@@ -110,11 +118,35 @@ describe("the admin trivia page", () => {
   });
 
   it("speaks of one question as one", async () => {
-    overview.mockResolvedValueOnce({ categories: [9], collectedAt: null, onHand: 1 });
+    overview.mockResolvedValueOnce({
+      categories: [9],
+      collectedAt: null,
+      onHand: 1,
+      spotDifference: true,
+    });
 
     render(await page());
 
     expect(screen.getByText(/^1 question on hand\./)).toBeDefined();
+  });
+
+  it("switches the puzzles off, and on again", async () => {
+    const { unmount } = render(await page());
+    expect(screen.getByText("Puzzles are on.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Switch puzzles off" }));
+    await waitFor(() => expect(switchSpot).toHaveBeenCalledWith(false));
+    unmount();
+
+    overview.mockResolvedValueOnce({
+      categories: [9],
+      collectedAt: null,
+      onHand: 1,
+      spotDifference: false,
+    });
+    render(await page());
+    expect(screen.getByText("Puzzles are off.")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Switch puzzles on" }));
+    await waitFor(() => expect(switchSpot).toHaveBeenLastCalledWith(true));
   });
 
   it("searches, and keeps the search from page to page", async () => {

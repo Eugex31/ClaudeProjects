@@ -31,6 +31,7 @@ const reportSchema: z.ZodType<DeviceReport> = z.object({
   temperatureC: z.number().nullable(),
   throttled: count.nullable(),
   freeBytes: count.nullable(),
+  memoryBytes: count.nullable().optional(),
   network: z.object({ type: z.enum(["ethernet", "wifi", "none"]), ip: text(64).nullable() }),
   tv: z.object({ make: text(64), model: text(64), width: count, height: count }).nullable(),
   screenId: text(64).nullable(),

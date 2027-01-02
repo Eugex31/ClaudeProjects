@@ -3,11 +3,11 @@
 // a renewed link never starts it over. An item that cannot be played loses its
 // turn and gets another one on the next round. When a break is due, it goes
 // between two items: an item is never cut short for one. A break is the weather,
-// a trivia question or a network ad. The weather and trivia take turns at one
-// timing, each ad has its own, and one goes at a time. With nothing of the
-// customer's own to play, breaks follow one another: the weather and trivia
-// without waiting, each ad still at its own minutes, and the logo in between
-// when none is due.
+// a trivia question, a picture puzzle or a network ad. The first three take turns
+// at one timing, each ad has its own, and one goes at a time. With nothing of the
+// customer's own to play, breaks follow one another: the weather, trivia and
+// puzzles without waiting, each ad still at its own minutes, and the logo in
+// between when none is due.
 
 import * as React from "react";
 
@@ -17,6 +17,8 @@ import type { TriviaQuestionSent } from "../../src/lib/trivia/types";
 import type { WeatherView } from "../../src/lib/weather/types";
 import type { PlayerAd, PlayerBreaks } from "../shared/protocol";
 import type { Banner } from "./card-stage";
+import { makePuzzle, type Puzzle } from "./puzzle/make";
+import { PuzzleCard } from "./puzzle-card";
 import { TriviaCard } from "./trivia-card";
 import { WeatherCard } from "./weather-card";
 
@@ -30,6 +32,10 @@ const RETRY_ROUND_MS = 10_000;
 const MAX_AD_VIDEO_SECONDS = 60;
 /** Time to read a question and see its answer, however short breaks are set. */
 const MIN_TRIVIA_SECONDS = 12;
+/** Time to compare two pictures, however short breaks are set. */
+const MIN_PUZZLE_SECONDS = 20;
+/** The order the breaks of one timing take their turns in. */
+const CARDS = ["weather", "trivia", "spot"] as const;
 
 const FILL: React.CSSProperties = {
   display: "block",
@@ -104,21 +110,24 @@ export interface PlaylistPlayerProps {
 /** What a screen remembers about its breaks from one content to the next. */
 export type BreakLog = {
   /**
-   * When the weather or a question was last on screen, or before that, when content first was.
+   * When the weather, a question or a puzzle was last on screen, or before that,
+   * when content first was.
    * These times are on the clock that never jumps, unlike the wall clock of a Pi 4.
    */
   weather: number | null;
   /** How many breaks have had a sponsor, which says whose turn it is. */
   turns: number;
-  /** Which of the two had the last of their breaks. */
-  last: "weather" | "trivia" | null;
+  /** Which of the three had the last of their breaks. */
+  last: (typeof CARDS)[number] | null;
   /** The questions asked since all were last asked, in the order they were. */
   asked: Set<string>;
+  /** The scene of the last puzzle, which the next one is not. */
+  scene: string | null;
   /** By campaign: when its ad last had its turn, or for one yet to, when it arrived. */
   ads: Map<string, { at: number; shown: boolean }>;
 };
 
-/** A break on screen, with what it had when it began: an ad, a question or the weather. */
+/** A break on screen, with what it had when it began: an ad, question, puzzle or weather. */
 type Pause = {
   seconds: number;
   /** When it began, on the clock that never jumps. */
@@ -126,6 +135,7 @@ type Pause = {
   ad: PlayerAd | null;
   sponsor: PlayerBreaks["sponsors"][number] | null;
   question: TriviaQuestionSent | null;
+  puzzle: Puzzle | null;
 };
 
 type Turn = {
@@ -207,13 +217,14 @@ export function PlaylistPlayer({
     const log = breakLogRef.current;
     if (!breaks) return null;
     const now = performance.now();
-    const { seconds, weather, trivia, sponsors, ads } = breaks;
+    const { seconds, weather, trivia, spot, sponsors, ads } = breaks;
+    const ready = { weather: weather !== null, trivia: trivia.length > 0, spot };
 
     let next: { ad: PlayerAd | null; since: number } | null = null;
-    // With nothing to go between, the weather and the questions do not wait, and
+    // With nothing to go between, the weather and the others do not wait, and
     // any ad that is due goes ahead of them.
     const cardDue = alone ? now : (log.weather ?? now) + breaks.everySeconds * 1000;
-    if ((weather || trivia.length > 0) && cardDue <= now) {
+    if (CARDS.some((card) => ready[card]) && cardDue <= now) {
       next = { ad: null, since: alone ? Infinity : cardDue };
     }
     for (const ad of ads) {
@@ -226,19 +237,27 @@ export function PlaylistPlayer({
     if (!next) return null;
     // An ad is marked only once its turn ends, so that one a change of content
     // cut short is still due.
-    if (next.ad) return { seconds, began: now, ad: next.ad, sponsor: null, question: null };
+    if (next.ad) {
+      return { seconds, began: now, ad: next.ad, sponsor: null, question: null, puzzle: null };
+    }
     // Counts from here too, in case a change of content cuts this one short.
     log.weather = now;
     const sponsor = sponsors.length > 0 ? sponsors[log.turns++ % sponsors.length] : null;
-    const ask = trivia.length > 0 && (!weather || log.last === "weather");
-    log.last = ask ? "trivia" : "weather";
-    const question = ask ? nextQuestion(log.asked, trivia) : null;
+    // The first with something to show, counting on from the last.
+    const from = log.last ? CARDS.indexOf(log.last) : -1;
+    const card = CARDS.map((_, i) => CARDS[(from + 1 + i) % CARDS.length]).find((c) => ready[c])!;
+    log.last = card;
+    const question = card === "trivia" ? nextQuestion(log.asked, trivia) : null;
+    const puzzle = card === "spot" ? makePuzzle(log.scene) : null;
+    if (puzzle) log.scene = puzzle.scene;
+    const least = question ? MIN_TRIVIA_SECONDS : puzzle ? MIN_PUZZLE_SECONDS : 0;
     return {
-      seconds: question ? Math.max(MIN_TRIVIA_SECONDS, seconds) : seconds,
+      seconds: Math.max(least, seconds),
       began: now,
       ad: null,
       sponsor,
       question,
+      puzzle,
     };
   };
 
@@ -298,6 +317,7 @@ export function PlaylistPlayer({
           }
           weather={breaks?.weather ?? null}
           question={pause.question}
+          puzzle={pause.puzzle}
           onDone={(withBanner) => {
             breakLogRef.current.weather = performance.now();
             setPause(null);
@@ -416,12 +436,14 @@ type BreakProps = {
   weather: WeatherView | null;
   /** Set for a trivia break. */
   question: TriviaQuestionSent | null;
+  /** Set for a puzzle break. */
+  puzzle: Puzzle | null;
   /** Told what was shown with the banner drawn, or null when it never was. */
   onDone: (withBanner: Shown) => void;
 };
 
 /** One break. It calls onDone once. */
-function Break({ seconds, banner, weather, question, onDone }: BreakProps) {
+function Break({ seconds, banner, weather, question, puzzle, onDone }: BreakProps) {
   const [start] = React.useState(() => ({ date: new Date(), at: performance.now() }));
   const bannerDrawn = React.useRef(false);
   const finish = useOnce((shownFor: number) =>
@@ -433,7 +455,7 @@ function Break({ seconds, banner, weather, question, onDone }: BreakProps) {
     return () => window.clearTimeout(timer);
   }, [seconds, finish]);
 
-  // The right answer is up for the last third.
+  // The right answer, or the circles, are up for the last third.
   const [revealed, setRevealed] = React.useState(false);
   React.useEffect(() => {
     const timer = window.setTimeout(() => setRevealed(true), Math.round((seconds * 2) / 3) * 1000);
@@ -441,7 +463,7 @@ function Break({ seconds, banner, weather, question, onDone }: BreakProps) {
   }, [seconds]);
 
   // Before the browser paints, so that no empty screen is seen.
-  const gone = question === null && weather === null;
+  const gone = question === null && puzzle === null && weather === null;
   React.useLayoutEffect(() => {
     if (gone) finish(Math.round((performance.now() - start.at) / 1000));
   }, [gone, start, finish]);
@@ -453,6 +475,17 @@ function Break({ seconds, banner, weather, question, onDone }: BreakProps) {
     return (
       <TriviaCard
         question={question}
+        revealed={revealed}
+        banner={banner}
+        onBannerDrawn={drawn}
+      />
+    );
+  }
+  if (puzzle) {
+    return (
+      <PuzzleCard
+        puzzle={puzzle}
+        seconds={seconds}
         revealed={revealed}
         banner={banner}
         onBannerDrawn={drawn}

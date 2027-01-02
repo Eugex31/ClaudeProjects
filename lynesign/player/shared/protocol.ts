@@ -72,7 +72,7 @@ export type NoDisplayNote = {
 
 /**
  * The breaks as the page is to show them now: the weather, trivia questions,
- * network ads, or any of them, one at a time between items, or one after
+ * picture puzzles, network ads, or any of them, one at a time between items, or one after
  * another when there are no items.
  */
 export type PlayerBreaks = {
@@ -82,6 +82,8 @@ export type PlayerBreaks = {
   weather: WeatherView | null;
   /** The questions to ask, in this order, in turn with the weather. Empty for none. */
   trivia: TriviaQuestionSent[];
+  /** Whether spot-the-difference puzzles take their turns too. */
+  spot: boolean;
   /** Those whose banner is on the card, in the order they take turns. */
   sponsors: { id: string; logoUrl: string; video: boolean }[];
   /** Those whose file is on the card and whose last day is not past, in the order to show those equally due. */

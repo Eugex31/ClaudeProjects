@@ -15,7 +15,7 @@ const LAYOUTS = {
   landscape: {
     columns: 4,
     heading: { left: 700, top: 30, width: 520, height: 320 },
-    days: { left: 150, top: 380, width: 1620, height: 360 },
+    days: { left: 150, top: 372, width: 1620, height: 348 },
   },
   portrait: {
     columns: 2,

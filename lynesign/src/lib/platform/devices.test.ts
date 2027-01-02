@@ -483,7 +483,7 @@ describe("listDevices", () => {
       tag: "LS-001",
       screenId: front.id,
       lastSeenAt: seen,
-      report: report({ playerVersion: "1.2.0" }),
+      report: report({ playerVersion: "1.2.0", memoryBytes: 3_980_000_000 }),
     });
     await pi({ serial: "b-off", lastSeenAt: new Date(Date.now() - 4 * 60_000) });
     await pi({ serial: "c-never" });
@@ -506,6 +506,7 @@ describe("listDevices", () => {
       location: "Lobby",
       screen: "Front",
       playerVersion: "1.2.0",
+      memoryBytes: 3_980_000_000,
       lastSeenAt: seen,
       state: "online",
       asleep: false,
@@ -517,6 +518,7 @@ describe("listDevices", () => {
       location: null,
       screen: null,
       playerVersion: null,
+      memoryBytes: null,
       lastSeenAt: null,
     });
     expect(JSON.stringify(rows)).not.toContain("hash-");

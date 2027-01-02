@@ -2,7 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 
-import { saveTriviaCategories, setTriviaQuestionEnabled } from "@/lib/platform/trivia";
+import {
+  saveTriviaCategories,
+  setSpotDifference,
+  setTriviaQuestionEnabled,
+} from "@/lib/platform/trivia";
 
 /**
  * Changes to what trivia is shown. Each library function calls `requirePlatform`
@@ -20,4 +24,8 @@ export async function setTriviaQuestionEnabledAction(id: string, enabled: boolea
 
 export async function saveTriviaCategoriesAction(categories: number[]) {
   return refreshed(saveTriviaCategories(categories));
+}
+
+export async function setSpotDifferenceAction(on: boolean) {
+  return refreshed(setSpotDifference(on));
 }

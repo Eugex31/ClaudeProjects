@@ -215,6 +215,7 @@ export function createReporter({
       temperatureC,
       throttled,
       freeBytes,
+      memoryBytes: os.totalmem(),
       network: readNetwork(interfaces) ?? { type: "none", ip: null },
       tv,
     };

@@ -1414,6 +1414,7 @@ describe("breaks", () => {
         days: [{ label: "Sat", high: 62, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
       },
       trivia: [],
+      spot: false,
       sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}`, video: false }],
       ads: [],
     });
@@ -1673,6 +1674,7 @@ describe("breaks", () => {
       seconds: 15,
       timeZone: "UTC",
       questions: [asked],
+      spot: false,
       sponsors: [{ ...sponsorOf(ACME, LOGO), lastDay: "2026-12-26" }],
       ...over,
     });
@@ -1687,6 +1689,24 @@ describe("breaks", () => {
       await vi.waitFor(() => expect(sponsorIds(parts.agent)).toEqual([ACME]));
       return parts;
     }
+
+    it("passes on that puzzles take turns, also with no questions", async () => {
+      const { agent } = await onTrivia(trivia({ questions: [], spot: true }));
+
+      expect(breaksOf(agent)).toMatchObject({
+        spot: true,
+        trivia: [],
+        everySeconds: 180,
+        sponsors: [{ id: ACME }],
+      });
+    });
+
+    it("has no puzzles from a server that says nothing of them", async () => {
+      // JSON leaves out what is undefined, as an older server would.
+      const { agent } = await onTrivia(trivia({ spot: undefined }));
+
+      expect(breaksOf(agent)).toMatchObject({ spot: false });
+    });
 
     it("gives the page the questions beside the weather", async () => {
       const { agent } = await onTrivia(trivia(), plan());
@@ -1706,6 +1726,7 @@ describe("breaks", () => {
         seconds: 15,
         weather: null,
         trivia: [asked],
+        spot: false,
         sponsors: [{ id: ACME, logoUrl: `/media/${LOGO}`, video: false }],
         ads: [],
       });
@@ -1818,6 +1839,7 @@ describe("breaks", () => {
         seconds: 15,
         weather: null,
         trivia: [],
+        spot: false,
         sponsors: [],
         ads: [{ id: AD, kind: "IMAGE", url: `/media/${AD_FILE}`, everySeconds: 600 }],
       });

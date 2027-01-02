@@ -1,10 +1,12 @@
 // The trivia card of a break: a question, its four answers and, once it is time,
-// which one is right. The credit line is what the questions' license asks for.
+// which one is right, with our cat beside the heading. The credit line is what
+// the questions' license asks for.
 
 import * as React from "react";
 
 import type { TriviaQuestionSent } from "../../src/lib/trivia/types";
 import { box, CardStage, type Banner } from "./card-stage";
+import { Character } from "./puzzle/character";
 
 const NAVY = "#1b2a45";
 const RIGHT = "#1f7a44";
@@ -16,6 +18,7 @@ const LAYOUTS = {
     columns: 2,
     answerSize: 44,
     heading: { left: 660, top: 18, width: 600, height: 164 },
+    mascot: { left: 1300, top: 10, width: 130, height: 182 },
     question: { left: 150, top: 196, width: 1620, height: 234 },
     answers: { left: 150, top: 448, width: 1620, height: 274 },
     credit: { left: 150, top: 736, width: 1620, height: 30 },
@@ -23,7 +26,8 @@ const LAYOUTS = {
   portrait: {
     columns: 1,
     answerSize: 46,
-    heading: { left: 240, top: 100, width: 600, height: 170 },
+    heading: { left: 220, top: 100, width: 600, height: 170 },
+    mascot: { left: 860, top: 85, width: 150, height: 210 },
     question: { left: 60, top: 320, width: 960, height: 380 },
     answers: { left: 60, top: 740, width: 960, height: 680 },
     credit: { left: 60, top: 1450, width: 960, height: 30 },
@@ -59,6 +63,9 @@ export function TriviaCard({
           <>
             <div style={box(layout.heading)}>
               <Heading />
+            </div>
+            <div style={box(layout.mascot)}>
+              <Mascot cheering={revealed} />
             </div>
 
             <div
@@ -216,5 +223,35 @@ function Heading() {
         TRIVIA
       </text>
     </svg>
+  );
+}
+
+// Thinking, it sways a little. Cheering, it hops.
+const MOVES = `
+@keyframes mascot-sway { from { transform: rotate(-4deg) } to { transform: rotate(4deg) } }
+@keyframes mascot-hop { from { transform: translateY(0) } to { transform: translateY(-14px) } }
+`;
+
+function Mascot({ cheering }: { cheering: boolean }) {
+  const mood = cheering ? "cheering" : "thinking";
+  return (
+    <div
+      data-testid="mascot"
+      data-mood={mood}
+      aria-hidden="true"
+      style={{
+        width: "100%",
+        height: "100%",
+        transformOrigin: "50% 100%",
+        animation: cheering
+          ? "mascot-hop 300ms ease-in-out infinite alternate"
+          : "mascot-sway 1400ms ease-in-out infinite alternate",
+      }}
+    >
+      <style>{MOVES}</style>
+      <svg viewBox="0 0 100 140" width="100%" height="100%" overflow="visible">
+        <Character kind="cat" mood={mood} />
+      </svg>
+    </div>
   );
 }

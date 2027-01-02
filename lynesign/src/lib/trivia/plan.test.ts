@@ -40,7 +40,28 @@ afterEach(async () => {
 });
 
 describe("triviaPlanFor", () => {
-  it("is null with no questions, and for a screen with breaks off", async () => {
+  const noPuzzles = () =>
+    prisma.triviaSettings.create({
+      data: { id: "platform", categories: [9], spotDifference: false },
+    });
+
+  it("says puzzles are on, also with no questions to ask", async () => {
+    await sponsor();
+
+    const plan = await triviaPlanFor(await screenAt(), NOW);
+
+    expect(plan).toMatchObject({ spot: true, questions: [], sponsors: [{ lastDay: expect.any(String) }] });
+  });
+
+  it("says puzzles are off once switched off", async () => {
+    await noPuzzles();
+    await question();
+
+    expect((await triviaPlanFor(await screenAt(), NOW))!.spot).toBe(false);
+  });
+
+  it("is null with neither, and for a screen with breaks off", async () => {
+    await noPuzzles();
     const screen = await screenAt();
     expect(await triviaPlanFor(screen, NOW)).toBeNull();
 

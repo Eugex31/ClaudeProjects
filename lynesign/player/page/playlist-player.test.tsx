@@ -39,7 +39,7 @@ const video = (id: string, seconds = 0, url?: string) => item(id, "VIDEO", secon
 const web = (id: string, seconds = 5) => item(id, "WEB", seconds, `https://${id}.test/`);
 
 const newLog = (): React.RefObject<BreakLog> => ({
-  current: { weather: null, turns: 0, ads: new Map(), last: null, asked: new Set() },
+  current: { weather: null, turns: 0, ads: new Map(), last: null, asked: new Set(), scene: null },
 });
 
 function mount(
@@ -532,6 +532,7 @@ describe("breaks", () => {
       days: [{ label: "Mon", high: 57, low: 47, icon: "cloud", condition: "Mostly Cloudy" }],
     },
     trivia: [],
+    spot: false,
     sponsors: sponsorIds.map((id) => ({ id, logoUrl: `/media/${id}`, video: false })),
     ads: [],
   });
@@ -750,6 +751,7 @@ describe("nothing of its own to play", () => {
     seconds: 15,
     weather: { unit: "F", days: [] },
     trivia: [],
+    spot: false,
     sponsors: [],
     ads: [],
     ...over,
@@ -863,6 +865,7 @@ describe("network ads", () => {
     seconds: 15,
     weather: withWeather ? weather : null,
     trivia: [],
+    spot: false,
     sponsors: [],
     ads,
   });
@@ -1042,6 +1045,7 @@ describe("trivia", () => {
     seconds: 15,
     weather,
     trivia: [ask("1"), ask("2"), ask("3")],
+    spot: false,
     sponsors: [],
     ads: [],
     ...over,
@@ -1169,5 +1173,113 @@ describe("trivia", () => {
       ["acme", 15],
       ["bolt", 15],
     ]);
+  });
+});
+
+describe("spot the difference", () => {
+  const ask = (id: string) => ({
+    id,
+    question: `Question ${id}?`,
+    answers: ["North", "South", "East", "West"],
+    correct: 1,
+  });
+  const breaks = (over: Partial<PlayerBreaks> = {}): PlayerBreaks => ({
+    everySeconds: 10,
+    seconds: 15,
+    weather: { unit: "F", days: [] },
+    trivia: [ask("1"), ask("2")],
+    spot: true,
+    sponsors: [],
+    ads: [],
+    ...over,
+  });
+  const content = [image("a", 10)];
+  type Player = ReturnType<typeof mount>;
+
+  const puzzle = (player: Player) =>
+    player.container.querySelector('[data-testid="puzzle-card"]');
+  const circles = (player: Player) =>
+    player.container.querySelectorAll('[data-testid="answer"]').length;
+
+  function now(player: Player) {
+    if (puzzle(player)) return "puzzle";
+    const asked = player.container.querySelector('[data-testid="trivia-question"]');
+    if (asked) return asked.textContent;
+    return player.card() ? "weather" : null;
+  }
+
+  /** What follows each of `rounds` content items, each break left to run out. */
+  function gaps(player: Player, rounds: number) {
+    const seen: (string | null)[] = [];
+    for (let round = 0; round < rounds; round++) {
+      fireEvent.load(player.img()!);
+      advance(10_000);
+      seen.push(now(player));
+      advance(puzzle(player) ? 20_000 : 15_000);
+    }
+    return seen;
+  }
+
+  it("takes its turn after the weather and a question", () => {
+    const player = mount(content, true, breaks());
+
+    expect(gaps(player, 6)).toEqual([
+      "weather",
+      "Question 1?",
+      "puzzle",
+      "weather",
+      "Question 2?",
+      "puzzle",
+    ]);
+  });
+
+  it("takes turns with whichever of the others there is", () => {
+    const noWeather = mount(content, true, breaks({ weather: null }));
+    expect(gaps(noWeather, 4)).toEqual(["Question 1?", "puzzle", "Question 2?", "puzzle"]);
+    noWeather.unmount();
+
+    const alone = mount(content, true, breaks({ weather: null, trivia: [] }));
+    expect(gaps(alone, 2)).toEqual(["puzzle", "puzzle"]);
+  });
+
+  it("stays 20 seconds, with the three circled for the last third", () => {
+    const player = mount(content, true, breaks({ weather: null, trivia: [] }));
+    fireEvent.load(player.img()!);
+    advance(10_000);
+
+    advance(12_999);
+    expect(circles(player)).toBe(0);
+    advance(1);
+    expect(circles(player)).toBe(3);
+    advance(6_999);
+    expect(puzzle(player)).not.toBeNull();
+    advance(1);
+    expect(puzzle(player)).toBeNull();
+  });
+
+  it("counts for the sponsor on the banner", () => {
+    const sponsors = [{ id: "acme", logoUrl: "/media/acme", video: false }];
+    const player = mount(content, true, breaks({ weather: null, trivia: [], sponsors }));
+    fireEvent.load(player.img()!);
+    advance(10_000);
+    fireEvent.load(player.img()!);
+
+    advance(20_000);
+
+    expect(player.onBreakShown.mock.calls.map(([id, , seconds]) => [id, seconds])).toEqual([
+      ["acme", 20],
+    ]);
+  });
+
+  it("comes round on a screen with nothing else to play", () => {
+    const player = mount([], true, breaks({ trivia: [] }));
+
+    const seen = [now(player)];
+    advance(15_000);
+    seen.push(now(player));
+    advance(20_000);
+    seen.push(now(player));
+
+    expect(seen).toEqual(["weather", "puzzle", "weather"]);
   });
 });

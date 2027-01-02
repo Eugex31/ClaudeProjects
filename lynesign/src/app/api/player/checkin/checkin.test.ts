@@ -99,6 +99,16 @@ describe("POST /api/player/checkin", () => {
     expect((await device()).lastSeenAt).toBeNull();
   });
 
+  it("keeps the memory a Pi reports, and does without from one that does not say", async () => {
+    await addDevice();
+
+    await reply({ memoryBytes: 3_980_000_000 });
+    expect((await device()).report).toMatchObject({ memoryBytes: 3_980_000_000 });
+
+    await reply();
+    expect((await device()).report).not.toHaveProperty("memoryBytes");
+  });
+
   it("answers 401 for a retired device", async () => {
     await addDevice({ retiredAt: new Date() });
     expect((await post(report())).status).toBe(401);

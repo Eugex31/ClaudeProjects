@@ -28,6 +28,7 @@ export function App(): React.JSX.Element {
     ads: new Map(),
     last: null,
     asked: new Set(),
+    scene: null,
   });
   const [wifiOpen, closeWifi] = useWifiKey(state?.status === "ready" && !state.online);
 

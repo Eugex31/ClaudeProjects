@@ -354,9 +354,12 @@ export function createAgent(deps: {
       }));
   }
 
-  /** The sponsors of a question whose last day is not past, where the screen is. */
+  /**
+   * The sponsors of a question or puzzle whose last day is not past, where the
+   * screen is.
+   */
   function triviaSponsors({ trivia }: Session, now: Date) {
-    if (!trivia || trivia.questions.length === 0) return [];
+    if (!trivia) return [];
     const today = zonedNow(now, trivia.timeZone).date;
     return trivia.sponsors.filter((sponsor) => today <= sponsor.lastDay);
   }
@@ -369,10 +372,11 @@ export function createAgent(deps: {
     if (!now || content.kind === "canvas") return null;
     const weather = s.breaks ? viewOf(s.breaks.card, now) : null;
     const trivia = s.trivia?.questions ?? [];
+    const spot = s.trivia?.spot === true;
     const ads = adsNow(s, now);
     // The server times all of them by the same settings.
     const timing = s.breaks ?? s.trivia ?? s.network;
-    if (!timing || (!weather && trivia.length === 0 && ads.length === 0)) return null;
+    if (!timing || (!weather && trivia.length === 0 && !spot && ads.length === 0)) return null;
     // Both plans name the same sponsors. Those of the trivia are held to their
     // last day, which outlasts the weather.
     const sponsors = weather ? (s.breaks?.sponsors ?? []) : triviaSponsors(s, now);
@@ -381,6 +385,7 @@ export function createAgent(deps: {
       seconds: timing.seconds,
       weather,
       trivia,
+      spot,
       sponsors: sponsors
         .filter(({ logo }) => s.asides.has(logo.mediaId))
         // A plan saved before there were videos says nothing of it.

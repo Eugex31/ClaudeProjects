@@ -1,7 +1,7 @@
 // What the cards of a break share: the sky, a stage the size of a TV that is
 // scaled to the window, so that a card looks the same on any screen, and the
-// sponsor's banner in its place. The sky comes with the page and the banner
-// from the card: the screen can be offline.
+// sponsor's banner in its place, named as such. The sky comes with the page and
+// the banner from the card: the screen can be offline.
 
 import * as React from "react";
 
@@ -15,6 +15,9 @@ export type Way = "landscape" | "portrait";
 const SKY_URL = new URL("./sky.jpg", import.meta.url).href;
 
 export const INK = "#111111";
+
+/** The room "Sponsored By" takes right above the banner. No card draws there. */
+const LABEL_HEIGHT = 40;
 
 const STAGES = {
   landscape: {
@@ -48,7 +51,7 @@ export function CardStage({
   children,
 }: {
   /** Which card it is, for its test ids. */
-  name: "weather" | "trivia";
+  name: "weather" | "trivia" | "puzzle";
   /** Null for a break with no sponsor. */
   banner: Banner | null;
   onBannerDrawn: () => void;
@@ -109,29 +112,45 @@ function Sponsor({ banner, at, onDrawn }: { banner: Banner; at: Place; onDrawn: 
     objectFit: "contain",
   };
   return (
-    <div data-testid="banner" style={box(at)}>
-      {banner.video ? (
-        <video
-          src={banner.url}
-          aria-label="Sponsor banner"
-          muted
-          autoPlay
-          loop
-          playsInline
-          style={fitted}
-          onPlaying={onDrawn}
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={banner.url}
-          alt="Sponsor banner"
-          style={fitted}
-          onLoad={onDrawn}
-          onError={() => setBroken(true)}
-        />
-      )}
-    </div>
+    <>
+      <div
+        style={{
+          ...box({ ...at, top: at.top - LABEL_HEIGHT, height: LABEL_HEIGHT }),
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: "30px",
+          fontWeight: 700,
+          color: "#1b2a45",
+          textShadow: "0 0 6px #ffffff, 0 0 12px #ffffff",
+        }}
+      >
+        Sponsored By
+      </div>
+      <div data-testid="banner" style={box(at)}>
+        {banner.video ? (
+          <video
+            src={banner.url}
+            aria-label="Sponsor banner"
+            muted
+            autoPlay
+            loop
+            playsInline
+            style={fitted}
+            onPlaying={onDrawn}
+            onError={() => setBroken(true)}
+          />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={banner.url}
+            alt="Sponsor banner"
+            style={fitted}
+            onLoad={onDrawn}
+            onError={() => setBroken(true)}
+          />
+        )}
+      </div>
+    </>
   );
 }

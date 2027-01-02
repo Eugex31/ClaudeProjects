@@ -26,5 +26,7 @@ export type TriviaPlan = {
   timeZone: string;
   /** In the order to ask them. */
   questions: TriviaQuestionSent[];
+  /** Whether spot-the-difference puzzles take their turns too. The Pi draws them itself. */
+  spot: boolean;
   sponsors: TriviaSponsor[];
 };

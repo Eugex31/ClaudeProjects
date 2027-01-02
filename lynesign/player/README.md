@@ -266,10 +266,11 @@ sponsor's banner below: a picture, a GIF or a muted video. For video use H.264 M
 The server decides how often and for how long. A break never cuts an item short, and canvases
 get none. A screen with nothing to play shows the breaks one after another.
 
-Breaks also ask trivia questions, in turn with the weather, and show the right answer. A screen
-with no weather for its location gets trivia at every break.
+Breaks also ask trivia questions and set spot-the-difference puzzles, taking turns with the
+weather. A screen with no weather for its location gets the other two at every break. Where there
+is a sponsor, the banner says "Sponsored By" above it.
 
-- Without internet the weather stays until it is 3 hours old. Trivia goes on.
+- Without internet the weather stays until it is 3 hours old. Trivia and puzzles go on.
 - After a restart there are no breaks until the player has reached the server again.
 - To switch breaks off for one screen, use **Screens** in the dashboard.
 

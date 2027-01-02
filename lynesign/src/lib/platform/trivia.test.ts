@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db/root";
 import {
   listTrivia,
   saveTriviaCategories,
+  setSpotDifference,
   setTriviaQuestionEnabled,
   triviaOverview,
 } from "@/lib/platform/trivia";
@@ -43,6 +44,7 @@ describe("who may", () => {
       () => listTrivia("", 1),
       () => setTriviaQuestionEnabled(asked.id, false),
       () => saveTriviaCategories([9]),
+      () => setSpotDifference(false),
     ]) {
       await expect(attempt()).rejects.toThrow("NOT_FOUND");
     }
@@ -81,6 +83,34 @@ describe("triviaOverview", () => {
     await question({ category: 24 });
 
     expect(await triviaOverview()).toMatchObject({ onHand: 1, collectedAt: null });
+  });
+});
+
+describe("setSpotDifference", () => {
+  it("has puzzles on until they are switched off", async () => {
+    expect((await triviaOverview()).spotDifference).toBe(true);
+
+    expect(await setSpotDifference(false)).toEqual({});
+
+    expect((await triviaOverview()).spotDifference).toBe(false);
+    expect(await audited("trivia.spot.off")).toMatchObject([{ actorId: "admin-1" }]);
+  });
+
+  it("leaves the ticked categories as they were", async () => {
+    await setSpotDifference(false);
+    // Nothing was saved before, so the ones ticked are the first ones.
+    expect((await triviaOverview()).categories).toEqual([9, 17, 22, 27, 23, 21]);
+
+    await saveTriviaCategories([24]);
+    await setSpotDifference(true);
+
+    expect(await triviaOverview()).toMatchObject({ categories: [24], spotDifference: true });
+    expect(await audited("trivia.spot.on")).toHaveLength(1);
+  });
+
+  it("refuses what is not yes or no", async () => {
+    expect(await setSpotDifference("off" as unknown as boolean)).toHaveProperty("error");
+    expect(await prisma.triviaSettings.count()).toBe(0);
   });
 });
 

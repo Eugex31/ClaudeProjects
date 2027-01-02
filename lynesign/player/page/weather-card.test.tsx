@@ -110,6 +110,28 @@ describe("WeatherCard", () => {
     expect(video.style.objectFit).toBe("contain");
   });
 
+  it("says who it is sponsored by, between the forecast and the banner", () => {
+    const view = mount();
+    const label = view.getByText("Sponsored By");
+    const px = (value: string) => Number.parseInt(value, 10);
+
+    expect(px(label.style.top) + px(label.style.height)).toBeLessThanOrEqual(
+      px(view.space()!.style.top),
+    );
+    const days = view.getByRole("list").style;
+    expect(px(days.top) + px(days.height)).toBeLessThanOrEqual(px(label.style.top));
+  });
+
+  it("claims no sponsor without one, or when the banner cannot be shown", () => {
+    const none = mount(WEATHER, null);
+    expect(none.queryByText("Sponsored By")).toBeNull();
+    none.unmount();
+
+    const broken = mount();
+    fireEvent.error(broken.img()!);
+    expect(broken.queryByText("Sponsored By")).toBeNull();
+  });
+
   it("has no banner without a sponsor", () => {
     const view = mount(WEATHER, null);
 

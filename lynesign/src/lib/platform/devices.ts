@@ -371,6 +371,7 @@ export async function listDevices(filter?: {
         location: screen?.location.name ?? null,
         screen: screen?.name ?? null,
         playerVersion: reportOf({ report })?.playerVersion ?? null,
+        memoryBytes: reportOf({ report })?.memoryBytes ?? null,
         lastSeenAt,
         state,
         asleep: asleepNow(state, screen),

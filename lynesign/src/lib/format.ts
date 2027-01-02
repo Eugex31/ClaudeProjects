@@ -28,3 +28,11 @@ export function formatBytes(n: bigint | number): string {
   const formatted = value >= 10 || Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1);
   return `${formatted} ${BYTE_UNITS[unit]}`;
 }
+
+/**
+ * The RAM size of a Pi's model. The system sees a little less than that, as the
+ * firmware keeps some, so it rounds up to the whole GB.
+ */
+export function formatRam(bytes: number | null | undefined): string {
+  return bytes ? `${Math.ceil(bytes / 1024 ** 3)} GB` : "Unknown";
+}

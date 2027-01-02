@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import {
   saveTriviaCategoriesAction,
+  setSpotDifferenceAction,
   setTriviaQuestionEnabledAction,
 } from "@/app/admin/trivia/actions";
 import { categoryName, TRIVIA_CATEGORIES } from "@/lib/trivia/categories";
@@ -29,6 +30,32 @@ function Refusal({ children }: { children: string }) {
     >
       {children}
     </p>
+  );
+}
+
+/** Keeps the picture puzzles on the screens, or off them. */
+export function SpotSwitch({ on }: { on: boolean }) {
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, startTransition] = React.useTransition();
+
+  function change() {
+    setError(null);
+    startTransition(async () => {
+      const result = await setSpotDifferenceAction(!on);
+      if (result.error) setError(result.error);
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      {error ? <Refusal>{error}</Refusal> : null}
+      <div className="flex items-center gap-3">
+        <p className="text-sm text-body">Puzzles are {on ? "on" : "off"}.</p>
+        <Button variant="outline" size="sm" disabled={pending} onClick={change}>
+          Switch puzzles {on ? "off" : "on"}
+        </Button>
+      </div>
+    </div>
   );
 }
 

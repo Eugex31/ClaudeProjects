@@ -69,5 +69,15 @@ describe("TriviaCard", () => {
     );
 
     expect(screen.getByRole("img", { name: "Sponsor banner" }).getAttribute("src")).toBe("/media/b");
+    expect(screen.getByText("Sponsored By")).toBeDefined();
+  });
+
+  it("has the cat thinking beside the heading, and cheering once the answer shows", () => {
+    const asking = card();
+    expect(screen.getByTestId("mascot").dataset.mood).toBe("thinking");
+    asking.unmount();
+
+    card(true);
+    expect(screen.getByTestId("mascot").dataset.mood).toBe("cheering");
   });
 });

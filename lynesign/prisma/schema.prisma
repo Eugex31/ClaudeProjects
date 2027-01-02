@@ -1159,4 +1159,6 @@ model TriviaSettings {
   attemptedAt DateTime? @db.Timestamptz(3)
   /// Those of `categories` as they were at `collectedAt`.
   collectedCategories Int[]
+  /// Whether screens show spot-the-difference puzzles between their content.
+  spotDifference      Boolean   @default(true)
 }

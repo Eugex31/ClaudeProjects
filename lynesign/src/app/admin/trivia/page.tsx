@@ -7,7 +7,7 @@ import { Heading } from "@/components/app/heading";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CategoriesForm, QuestionTable } from "@/app/admin/trivia/trivia-view";
+import { CategoriesForm, QuestionTable, SpotSwitch } from "@/app/admin/trivia/trivia-view";
 
 export const metadata = { title: "Trivia" };
 
@@ -23,7 +23,7 @@ export default async function AdminTriviaPage({
   const search = await searchParams;
   const q = typeof search.q === "string" ? search.q : "";
   const asked = typeof search.page === "string" ? Number(search.page) : 1;
-  const [{ categories, collectedAt, onHand }, { rows, page, pages }] = await Promise.all([
+  const [{ categories, collectedAt, onHand, spotDifference }, { rows, page, pages }] = await Promise.all([
     triviaOverview(),
     listTrivia(q, asked),
   ]);
@@ -34,8 +34,13 @@ export default async function AdminTriviaPage({
     <div className="space-y-8">
       <PageHeader
         title="Trivia"
-        description="Screens ask a question between their content, in turn with the weather. Questions are collected once a day from Open Trivia DB."
+        description="Screens ask a question or set a picture puzzle between their content, in turn with the weather. Questions are collected once a day from Open Trivia DB."
       />
+
+      <section className="space-y-3">
+        <Heading as="h2" lead="Spot the difference" />
+        <SpotSwitch on={spotDifference} />
+      </section>
 
       <section className="space-y-3">
         <Heading as="h2" lead="Categories" />

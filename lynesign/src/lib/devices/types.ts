@@ -21,6 +21,7 @@ export type DeviceRow = {
   location: string | null;
   screen: string | null;
   playerVersion: string | null;
+  memoryBytes: number | null;
   lastSeenAt: Date | null;
   state: DeviceState;
   /** Online, and its screen says it sleeps. */
@@ -111,6 +112,8 @@ export type DeviceReport = {
   /** The bit mask of `vcgencmd get_throttled`. */
   throttled: number | null;
   freeBytes: number | null;
+  /** The RAM the system sees. A Pi on an older release does not say. */
+  memoryBytes?: number | null;
   network: { type: "ethernet" | "wifi" | "none"; ip: string | null };
   /** What the TV on the HDMI port says about itself. */
   tv: { make: string; model: string; width: number; height: number } | null;

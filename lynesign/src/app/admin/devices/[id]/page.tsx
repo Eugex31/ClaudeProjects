@@ -3,7 +3,7 @@ import { format, formatDistanceToNow } from "date-fns";
 
 import { requirePlatform } from "@/lib/auth/context";
 import type { DeviceDetail, DeviceReport } from "@/lib/devices/types";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatRam } from "@/lib/format";
 import { hoursLabel } from "@/lib/hours/week";
 import { deviceDetail, listTargets } from "@/lib/platform/devices";
 import { platformCan } from "@/lib/platform/permissions";
@@ -63,6 +63,7 @@ function reportFacts(report: DeviceReport): [string, string][] {
   return [
     ["Serial number", report.serial],
     ["Model", report.model],
+    ["RAM", formatRam(report.memoryBytes)],
     ["OS version", report.osVersion],
     ["Player version", report.playerVersion],
     ["Running for", uptime(report.uptimeSeconds)],

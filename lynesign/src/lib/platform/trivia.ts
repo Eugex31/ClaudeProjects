@@ -26,6 +26,8 @@ export type TriviaSettings = {
   attemptedAt: Date | null;
   /** The categories as they were when last collected. */
   collectedCategories: number[];
+  /** Whether screens show spot-the-difference puzzles. */
+  spotDifference: boolean;
 };
 
 export async function triviaSettings(): Promise<TriviaSettings> {
@@ -35,6 +37,7 @@ export async function triviaSettings(): Promise<TriviaSettings> {
     collectedAt: row?.collectedAt ?? null,
     attemptedAt: row?.attemptedAt ?? null,
     collectedCategories: row?.collectedCategories ?? [],
+    spotDifference: row?.spotDifference ?? true,
   };
 }
 
@@ -79,13 +82,14 @@ export async function triviaOverview(): Promise<{
   categories: number[];
   collectedAt: Date | null;
   onHand: number;
+  spotDifference: boolean;
 }> {
   await requirePlatform("breaks.manage");
-  const { categories, collectedAt } = await triviaSettings();
+  const { categories, collectedAt, spotDifference } = await triviaSettings();
   const onHand = await prisma.triviaQuestion.count({
     where: { enabled: true, category: { in: categories } },
   });
-  return { categories, collectedAt, onHand };
+  return { categories, collectedAt, onHand, spotDifference };
 }
 
 export type TriviaRow = {
@@ -176,6 +180,33 @@ export async function saveTriviaCategories(ids: number[]): Promise<{ error?: str
         targetType: "TriviaSettings",
         targetId: SETTINGS_ID,
         metadata: { categories },
+      },
+    });
+  });
+  return {};
+}
+
+/** Whether screens show spot-the-difference puzzles between their content. */
+export async function setSpotDifference(on: boolean): Promise<{ error?: string }> {
+  const caller = await requirePlatform("breaks.manage");
+  if (typeof on !== "boolean") return { error: "Choose on or off." };
+  const { categories } = await triviaSettings();
+  await prisma.$transaction(async (tx) => {
+    await tx.triviaSettings.upsert({
+      where: { id: SETTINGS_ID },
+      // A row made here keeps the categories ticked until now.
+      create: { id: SETTINGS_ID, categories, spotDifference: on },
+      update: { spotDifference: on },
+    });
+    await tx.auditLog.create({
+      data: {
+        organizationId: null,
+        actorType: "USER",
+        actorId: caller.id,
+        action: on ? "trivia.spot.on" : "trivia.spot.off",
+        targetType: "TriviaSettings",
+        targetId: SETTINGS_ID,
+        metadata: {},
       },
     });
   });

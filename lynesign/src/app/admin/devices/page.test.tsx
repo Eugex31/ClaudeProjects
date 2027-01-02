@@ -33,6 +33,7 @@ const row = (more: Partial<DeviceRow>): DeviceRow => ({
   location: null,
   screen: null,
   playerVersion: null,
+  memoryBytes: null,
   lastSeenAt: null,
   state: "offline",
   asleep: false,
@@ -46,6 +47,7 @@ const fleet: DeviceRow[] = [
     location: "Lobby",
     screen: "Front",
     playerVersion: "1.2.0",
+    memoryBytes: 3_980_000_000,
     lastSeenAt: new Date(Date.now() - 60_000),
     state: "online",
   }),
@@ -131,6 +133,7 @@ describe("the admin devices page", () => {
       "Location",
       "Screen",
       "Player version",
+      "RAM",
       "Last seen",
       "Status",
     ]);
@@ -138,10 +141,11 @@ describe("the admin devices page", () => {
     expect(within(first).getByRole("link", { name: "10000000aaaa" }).getAttribute("href")).toBe(
       "/admin/devices/d1",
     );
-    for (const text of ["Acme", "Lobby", "Front", "1.2.0", "1 minute ago", "Online"]) {
+    for (const text of ["Acme", "Lobby", "Front", "1.2.0", "4 GB", "1 minute ago", "Online"]) {
       expect(within(first).getByText(text)).toBeDefined();
     }
     expect(within(rowOf("10000000cccc")).getByText("Never")).toBeDefined();
+    expect(within(rowOf("10000000cccc")).getByText("Unknown")).toBeDefined();
     expect(within(rowOf("10000000cccc")).getByText("Offline")).toBeDefined();
     expect(within(rowOf("10000000dddd")).getByText("Retired")).toBeDefined();
   });

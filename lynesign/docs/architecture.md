@@ -946,8 +946,9 @@ private network addresses. Retiring a Pi revokes its key and ends the screen tok
 ### Check-in
 
 Every 60 seconds an enrolled Pi sends `POST /api/player/checkin` with its key and a report:
-model, OS and player versions, uptime, temperature, power flags, free space, network and the TV
-on its HDMI port (`src/lib/devices/checkin.ts`). The reply carries:
+model, OS and player versions, uptime, temperature, power flags, free space, RAM, network and the TV
+on its HDMI port (`src/lib/devices/checkin.ts`). Admin shows the RAM as the model's size, rounded up to the whole GB
+(`formatRam`); a Pi on a release without it shows "Unknown". The reply carries:
 
 - the screen: keep the token it has, use a new one, or none;
 - the location's time zone, when it names a real zone other than UTC (`realTimeZone` in
@@ -993,7 +994,8 @@ files change. Kernel and firmware are updated by hand. Preparing, shipping and p
 
 A break is a full-screen card between two items of a playlist, or on its own on a screen with
 nothing to play. The first kind is the weather for
-the screen's location: four days, with a sponsor's banner below. Design:
+the screen's location: four days, with a sponsor's banner below, named "Sponsored By" on every
+card that has one. Design:
 [`specs/2026-12-28-screen-breaks-weather-design.md`](specs/2026-12-28-screen-breaks-weather-design.md),
 with the card and the banner redrawn in
 [`specs/2027-01-01-weather-banner-design.md`](specs/2027-01-01-weather-banner-design.md).
@@ -1033,7 +1035,7 @@ ages the forecast by the server's time carried forward on a monotonic clock, and
 once its banner is on the card. The page shows the card after the item that is playing once the
 interval has passed, counted from the end of the last break. Sponsors take turns. A page the
 program has not answered for 5 minutes drops its breaks and plays on. With nothing to play, the
-weather and trivia follow one another without waiting, each network campaign still comes at its
+weather, trivia and puzzles follow one another without waiting, each network campaign still comes at its
 own minutes, and the logo shows only when nothing is due. Sponsor and campaign counts include
 these showings. The screen still reports that it plays no content.
 
@@ -1048,7 +1050,7 @@ screen's breaks on **Screens** (`screen.update`).
 no content ids, and is stored as a `SponsorPlay`. The counts trust what screens report. Rows are
 pruned after 400 days.
 
-**Trivia.** The other kind of break is a question with four answers, the right one shown for the
+**Trivia.** The second kind of break is a question with four answers, the right one shown for the
 last third, in turn with the weather. Design:
 [`specs/2027-01-01-trivia-design.md`](specs/2027-01-01-trivia-design.md).
 
@@ -1063,6 +1065,15 @@ last third, in turn with the weather. Design:
   day. A question is not repeated until all have been asked. A trivia break lasts at least 12
   seconds.
 - *Admin.* `/admin/trivia` (`breaks.manage`) ticks the categories and switches questions off.
+
+**Spot the difference.** The third kind of break is two cartoon pictures that differ in three
+places, circled on the right-hand one for the last third, with a countdown; it lasts at least 20
+seconds. The page draws it (`player/page/puzzle`), so nothing is stored or sent: 3 scenes and 4
+characters, and `make.ts` picks a scene other than the last and 3 differences whose circles do not
+overlap. `TriviaSettings.spotDifference` (on by default, switched on `/admin/trivia`) becomes
+`spot` in the trivia plan, which is then sent even with no questions. Weather, question and puzzle
+take turns in that order, skipping what has nothing to show. Design:
+[`specs/2027-01-02-spot-the-difference-design.md`](specs/2027-01-02-spot-the-difference-design.md).
 
 ## Platform admin
 

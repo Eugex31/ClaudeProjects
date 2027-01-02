@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import os from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -208,6 +209,7 @@ describe("the report", () => {
       temperatureC: 48.5,
       throttled: 0,
       freeBytes: expect.any(Number),
+      memoryBytes: os.totalmem(),
       network: { type: "ethernet", ip: "192.168.1.20" },
       tv: { make: "SAM", model: "QBR55", width: 1920, height: 1080 },
     });

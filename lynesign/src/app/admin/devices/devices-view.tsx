@@ -10,6 +10,7 @@ import { Refusal } from "@/app/admin/devices/refusal";
 import { DeviceStatus } from "@/app/admin/devices/status";
 import { NO_CHOICE, TargetFields, targetOf } from "@/app/admin/devices/target-fields";
 import type { DeviceRow, TargetCustomer } from "@/lib/devices/types";
+import { formatRam } from "@/lib/format";
 import { DEVICE_STATE_LABELS, DEVICE_STATES } from "@/lib/validation/devices";
 import { DataTable } from "@/components/app/data-table";
 import { EmptyState } from "@/components/app/empty-state";
@@ -170,6 +171,12 @@ export function DeviceTable({ rows }: { rows: DeviceListRow[] }) {
         { key: "location", header: "Location", sortable: true },
         { key: "screen", header: "Screen", sortable: true },
         { key: "playerVersion", header: "Player version", sortable: true },
+        {
+          key: "memoryBytes",
+          header: "RAM",
+          sortable: true,
+          render: (row) => formatRam(row.memoryBytes),
+        },
         // Sorted by the time, shown in words.
         { key: "lastSeenAt", header: "Last seen", sortable: true, render: (row) => row.lastSeen },
         {
