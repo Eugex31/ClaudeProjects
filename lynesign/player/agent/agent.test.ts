@@ -1586,17 +1586,24 @@ describe("breaks", () => {
     expect(server.files).toEqual([`${IMG1}?sig=1`]);
   });
 
-  it("has no breaks on a canvas or an idle screen", async () => {
+  it("has no breaks on a canvas", async () => {
     const { agent, server } = await startPaired();
     server.sync = answered({ ...canvasOf(), breaks: plan() });
     await agent.syncOnce();
     await vi.waitFor(() => expect(ready(agent).content.kind).toBe("canvas"));
     expect(breaksOf(agent)).toBeNull();
 
+  });
+
+  it("keeps the breaks for a screen with nothing to play", async () => {
+    const { agent, server } = await startPaired();
     server.sync = answered({ ...nothing, breaks: plan() });
+
     await agent.syncOnce();
-    await vi.waitFor(() => expect(ready(agent).content.kind).toBe("idle"));
-    expect(breaksOf(agent)).toBeNull();
+
+    await vi.waitFor(() => expect(sponsorIds(agent)).toEqual([ACME]));
+    expect(ready(agent).content.kind).toBe("idle");
+    expect(breaksOf(agent)).toMatchObject({ weather: { days: [{ label: "Sat" }] } });
   });
 
   const aired = (sponsorId: string, contentKey: string) => ({

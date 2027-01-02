@@ -49,11 +49,12 @@ import { withRequestId } from "@/lib/logging";
  * `hours` is when the player is to be awake, with the clock they are read by, or
  * null for always. A player sleeps outside them.
  *
- * `breaks` is what to show between the items of that playlist, and null for every
- * other answer: a canvas, nothing to show, breaks switched off or no weather.
- * `network` is the network campaigns for this screen, for the same kind of
- * content, whether or not the screen takes weather breaks, or null for none.
- * Working either out never fails the sync.
+ * `breaks` is what to show between the items of that playlist, or on their own
+ * when the screen has nothing to play. It is null with a canvas, for a blocked
+ * organization, with breaks switched off and with no weather. `trivia` is the
+ * questions for the same breaks. `network` is the network campaigns for this
+ * screen, for the same answers, whether or not the screen takes breaks, or null
+ * for none. Working any of them out never fails the sync.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   return withRequestId(async (log) => {
@@ -80,11 +81,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
       const now = new Date();
 
-      // A blocked organization's screens get no content.
-      const resolved: ResolvedPlayback =
-        (await getAccessState(screen.organizationId, now)) === "active"
-          ? await resolveScreenPlayback(prisma, screen, now, log)
-          : { source: "none" };
+      // A blocked organization's screens get no content and no breaks.
+      const blocked = (await getAccessState(screen.organizationId, now)) !== "active";
+      const resolved: ResolvedPlayback = blocked
+        ? { source: "none" }
+        : await resolveScreenPlayback(prisma, screen, now, log);
+      /** What goes between the items, or on its own where there are none. */
+      const extras = async () => ({
+        breaks: blocked ? null : await breakPlanFor(screen, now),
+        trivia: blocked ? null : await triviaPlanFor(screen, now),
+        network: blocked ? null : await networkPlanFor(screen, now),
+      });
 
       // Canvas tier. The resolver has already built and vetted the manifest, so
       // a canvas hit is served straight back with every other source key null.
@@ -139,8 +146,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           schedule: null,
           playlist: null,
           canvas: null,
-          breaks: null,
-          network: null,
+          ...(await extras()),
         });
       }
 
@@ -162,8 +168,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           schedule: schedulePayload,
           playlist: null,
           canvas: null,
-          breaks: null,
-          network: null,
+          ...(await extras()),
         });
       }
 
@@ -240,9 +245,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           items: manifestItems,
         },
         canvas: null,
-        breaks: manifestItems.length > 0 ? await breakPlanFor(screen, now) : null,
-        trivia: manifestItems.length > 0 ? await triviaPlanFor(screen, now) : null,
-        network: manifestItems.length > 0 ? await networkPlanFor(screen, now) : null,
+        ...(await extras()),
       });
     } catch (err) {
       const problem = toProblem(err);

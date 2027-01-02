@@ -4,7 +4,10 @@
 // turn and gets another one on the next round. When a break is due, it goes
 // between two items: an item is never cut short for one. A break is the weather,
 // a trivia question or a network ad. The weather and trivia take turns at one
-// timing, each ad has its own, and one goes at a time.
+// timing, each ad has its own, and one goes at a time. With nothing of the
+// customer's own to play, breaks follow one another: the weather and trivia
+// without waiting, each ad still at its own minutes, and the logo in between
+// when none is due.
 
 import * as React from "react";
 
@@ -165,6 +168,8 @@ export function PlaylistPlayer({
 
   const canShow = (item: ManifestItem) => online || item.kind !== "WEB";
   const count = items.filter(canShow).length;
+  /** Nothing of the customer's own to play, so the breaks are all there is to show. */
+  const alone = count === 0;
 
   if (turn.over && !turn.resting && !pause && count > 0) {
     const index = nextIndex(items, turn, canShow);
@@ -194,19 +199,23 @@ export function PlaylistPlayer({
   };
 
   /**
-   * The break to show now that an item has had its turn, or null when none is
-   * due. Only one is given: of the weather and the ads that are due, the one
+   * The break to show now that an item has had its turn, or that there is no
+   * item to show, or null when none is due. Only one is given: of the weather and the ads that are due, the one
    * waiting longest. The others stay due for the gaps after.
    */
   const dueBreak = (): Pause | null => {
     const log = breakLogRef.current;
-    if (!breaks || count === 0 || log.weather === null) return null;
+    if (!breaks) return null;
     const now = performance.now();
     const { seconds, weather, trivia, sponsors, ads } = breaks;
 
     let next: { ad: PlayerAd | null; since: number } | null = null;
-    const cardDue = log.weather + breaks.everySeconds * 1000;
-    if ((weather || trivia.length > 0) && cardDue <= now) next = { ad: null, since: cardDue };
+    // With nothing to go between, the weather and the questions do not wait, and
+    // any ad that is due goes ahead of them.
+    const cardDue = alone ? now : (log.weather ?? now) + breaks.everySeconds * 1000;
+    if ((weather || trivia.length > 0) && cardDue <= now) {
+      next = { ad: null, since: alone ? Infinity : cardDue };
+    }
     for (const ad of ads) {
       let last = log.ads.get(ad.id);
       if (!last) log.ads.set(ad.id, (last = { at: now, shown: false }));
@@ -233,6 +242,20 @@ export function PlaylistPlayer({
     };
   };
 
+  // With nothing to play, no item ends for a break to follow. An ad that is not
+  // due yet is looked for again.
+  React.useLayoutEffect(() => {
+    if (!alone || !turn.over || pause) return;
+    let timer: number | undefined;
+    const begin = () => {
+      const next = dueBreak();
+      if (next) setPause(next);
+      else timer = window.setTimeout(begin, 1000);
+    };
+    begin();
+    return () => window.clearTimeout(timer);
+  });
+
   const onScreen = turn.over ? null : turn.item;
   // After a failed round the idle screen stays up until something can be seen.
   const idle = !pause && (onScreen === null || (turn.failures > 0 && turn.failures >= count));
@@ -254,6 +277,7 @@ export function PlaylistPlayer({
       )}
       {pause?.ad && (
         <Ad
+          key={`${pause.ad.id} ${pause.began}`}
           ad={pause.ad}
           seconds={pause.seconds}
           onDone={(shown) => {
@@ -266,6 +290,8 @@ export function PlaylistPlayer({
       )}
       {pause && !pause.ad && (
         <Break
+          // Each break its own, also when one follows another.
+          key={pause.began}
           seconds={pause.seconds}
           banner={
             pause.sponsor ? { url: pause.sponsor.logoUrl, video: pause.sponsor.video } : null

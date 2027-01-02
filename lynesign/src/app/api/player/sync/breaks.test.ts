@@ -116,21 +116,24 @@ describe("GET /api/player/sync -- breaks", () => {
     expect(body.breaks).toBeNull();
   });
 
-  it("sends none to an idle screen", async () => {
+  it("sends them to a screen with no playlist, to show on their own", async () => {
     const { token, change } = await makeScreen();
     await change({ playlistId: null });
 
-    expect(await sync(token)).toMatchObject({ source: "none", breaks: null });
+    const body = await sync(token);
+
+    expect(body.source).toBe("none");
+    expect(body.breaks).toMatchObject({ card: { place: "Winter Haven" } });
   });
 
-  it("sends none with a playlist that has nothing to show", async () => {
+  it("sends them with a playlist that has nothing to show", async () => {
     const { token, playlist } = await makeScreen();
     await prisma.playlistItem.deleteMany({ where: { playlistId: playlist.id } });
 
     const body = await sync(token);
 
     expect(body.playlist.items).toEqual([]);
-    expect(body.breaks).toBeNull();
+    expect(body.breaks).toMatchObject({ card: { place: "Winter Haven" } });
   });
 
   it("sends none with a canvas", async () => {

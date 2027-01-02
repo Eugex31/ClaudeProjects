@@ -76,11 +76,11 @@ describe("GET /api/player/sync -- trivia", () => {
     expect(body.trivia.questions).toMatchObject([{ id: asked.id }]);
   });
 
-  it("sends none to a screen with nothing to play", async () => {
-    await question();
+  it("sends them to a screen with nothing to play", async () => {
+    const asked = await question();
 
     const body = await sync(await makeScreen(0));
 
-    expect(body.trivia ?? null).toBeNull();
+    expect(body.trivia.questions).toMatchObject([{ id: asked.id }]);
   });
 });

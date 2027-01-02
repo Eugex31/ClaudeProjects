@@ -991,7 +991,8 @@ files change. Kernel and firmware are updated by hand. Preparing, shipping and p
 
 ## Screen breaks
 
-A break is a full-screen card between two items of a playlist. The first kind is the weather for
+A break is a full-screen card between two items of a playlist, or on its own on a screen with
+nothing to play. The first kind is the weather for
 the screen's location: four days, with a sponsor's banner below. Design:
 [`specs/2026-12-28-screen-breaks-weather-design.md`](specs/2026-12-28-screen-breaks-weather-design.md),
 with the card and the banner redrawn in
@@ -1022,15 +1023,19 @@ a sync waits no more than 5: a saved forecast still young enough is sent at once
 refreshes, and with none the screen gets its card on a later sync.
 
 **Sync.** `GET /api/player/sync` carries `breaks: BreakPlan | null` (`src/lib/breaks/types.ts`)
-beside the content. It is null for a canvas, an empty screen, a screen with breaks off and a
-location with no weather. Breaks are not part of the content, so a new forecast never restarts it.
+beside the content, and also when there is no playlist or nothing in it. It is null for a canvas,
+a blocked organization, a screen with breaks off and a location with no weather. Breaks are not
+part of the content, so a new forecast never restarts it.
 
 **On the screen.** The program takes breaks only from a sync of its current run: after a restart
 there are none until one succeeds, because a Pi 4 cannot tell how old a saved forecast is. It
 ages the forecast by the server's time carried forward on a monotonic clock, and lists a sponsor
 once its banner is on the card. The page shows the card after the item that is playing once the
 interval has passed, counted from the end of the last break. Sponsors take turns. A page the
-program has not answered for 5 minutes drops its breaks and plays on.
+program has not answered for 5 minutes drops its breaks and plays on. With nothing to play, the
+weather and trivia follow one another without waiting, each network campaign still comes at its
+own minutes, and the logo shows only when nothing is due. Sponsor and campaign counts include
+these showings. The screen still reports that it plays no content.
 
 **Admin.** `/admin/breaks` (`breaks.manage`: Owner and Manager) edits sponsors and the two
 numbers, and shows each sponsor's plays per day, in the screen's own time zone, for the last 30

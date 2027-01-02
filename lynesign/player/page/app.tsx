@@ -75,9 +75,11 @@ function Playback({
 
   switch (content.kind) {
     case "playlist":
+    // With nothing to play, the player has the breaks to show, or the logo.
+    case "idle":
       return (
         <PlaylistPlayer
-          items={content.items}
+          items={content.kind === "playlist" ? content.items : []}
           online={online}
           onShown={(item, startedAt, seconds) =>
             report(contentKey, item.mediaAssetId, startedAt, seconds)

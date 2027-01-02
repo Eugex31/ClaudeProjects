@@ -366,7 +366,7 @@ export function createAgent(deps: {
     // Without the server's time there is no telling how old the weather is, or
     // whether an ad's last day is past.
     const now = serverNow();
-    if (!now || content.kind !== "playlist") return null;
+    if (!now || content.kind === "canvas") return null;
     const weather = s.breaks ? viewOf(s.breaks.card, now) : null;
     const trivia = s.trivia?.questions ?? [];
     const ads = adsNow(s, now);

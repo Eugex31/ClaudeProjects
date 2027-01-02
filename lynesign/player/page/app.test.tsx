@@ -250,6 +250,32 @@ describe("App", () => {
     expect(view.getByLabelText("LyneSign")).toBeDefined();
   });
 
+  it("shows the breaks on their own when there is nothing to play", async () => {
+    const idle = ready("k0", { kind: "idle" });
+    agent.state = {
+      ...idle,
+      body: {
+        ...idle.body,
+        breaks: {
+          everySeconds: 180,
+          seconds: 15,
+          weather: { unit: "F", days: [] },
+          trivia: [],
+          sponsors: [],
+          ads: [],
+        },
+      },
+    };
+
+    const view = await open();
+
+    expect(view.queryByTestId("weather-card")).not.toBeNull();
+    expect(view.queryByLabelText("LyneSign")).toBeNull();
+    // What is on screen is not the idle screen.
+    await advance(2000);
+    expect(posted("/state").at(-1)!.init!.headers).toEqual({ "x-lynesign-showing": "content" });
+  });
+
   it("tells the agent on each poll whether it shows content or the idle screen", async () => {
     const said = () =>
       new Headers(posted("/state").at(-1)!.init!.headers).get("x-lynesign-showing");

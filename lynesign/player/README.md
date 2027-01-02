@@ -264,7 +264,7 @@ the fit set on each of its frames.
 Between the items of a playlist the screen can show the local weather for four days, with a
 sponsor's banner below: a picture, a GIF or a muted video. For video use H.264 MP4.
 The server decides how often and for how long. A break never cuts an item short, and canvases
-and empty screens get none.
+get none. A screen with nothing to play shows the breaks one after another.
 
 Breaks also ask trivia questions, in turn with the weather, and show the right answer. A screen
 with no weather for its location gets trivia at every break.

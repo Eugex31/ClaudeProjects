@@ -26,7 +26,7 @@ export type PlayerState =
       online: boolean;
       contentKey: string;
       content: PlayableContent;
-      /** What to show between the items of a playlist, or null for no breaks. */
+      /** What to show between the items of a playlist, or with nothing to play. Null for no breaks. */
       breaks: PlayerBreaks | null;
       /** Outside the screen's working hours: nothing is shown or played. */
       asleep?: true;
@@ -72,7 +72,8 @@ export type NoDisplayNote = {
 
 /**
  * The breaks as the page is to show them now: the weather, trivia questions,
- * network ads, or any of them, one at a time between items.
+ * network ads, or any of them, one at a time between items, or one after
+ * another when there are no items.
  */
 export type PlayerBreaks = {
   everySeconds: number;

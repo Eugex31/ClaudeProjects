@@ -729,13 +729,123 @@ describe("breaks", () => {
     expect(player.src()).toBe("/media/a");
   });
 
-  it("gives a screen with nothing to show no breaks", () => {
-    const player = mount([], true, breaks(["acme"], 1));
+});
 
-    advance(600_000);
+describe("nothing of its own to play", () => {
+  type Ad = PlayerBreaks["ads"][number];
+  const ad = (id: string, everySeconds: number): Ad => ({
+    id,
+    kind: "IMAGE",
+    url: `/media/${id}`,
+    everySeconds,
+  });
+  const ask = (id: string) => ({
+    id,
+    question: `Question ${id}?`,
+    answers: ["North", "South", "East", "West"],
+    correct: 1,
+  });
+  const breaks = (over: Partial<PlayerBreaks> = {}): PlayerBreaks => ({
+    everySeconds: 180,
+    seconds: 15,
+    weather: { unit: "F", days: [] },
+    trivia: [],
+    sponsors: [],
+    ads: [],
+    ...over,
+  });
+  type Player = ReturnType<typeof mount>;
+
+  /** What is on screen: "weather", a question, an ad's file or "logo". */
+  function now(player: Player) {
+    const asked = player.container.querySelector('[data-testid="trivia-question"]');
+    if (asked) return asked.textContent;
+    if (player.card()) return "weather";
+    return player.idle() ? "logo" : player.src()!.slice(7);
+  }
+
+  /** What is on screen at the start of each of `turns` spans of 15 seconds. */
+  function watch(player: Player, turns: number) {
+    const seen: (string | null)[] = [];
+    for (let turn = 0; turn < turns; turn++) {
+      seen.push(now(player));
+      if (player.img()) fireEvent.load(player.img()!);
+      advance(15_000);
+    }
+    return seen;
+  }
+
+  it("shows the weather at once and goes on showing it", () => {
+    const player = mount([], true, breaks());
+
+    expect(watch(player, 3)).toEqual(["weather", "weather", "weather"]);
+  });
+
+  it("takes the weather and the questions in turn, one after another", () => {
+    const player = mount([], true, breaks({ trivia: [ask("1"), ask("2")] }));
+
+    expect(watch(player, 4)).toEqual(["weather", "Question 1?", "weather", "Question 2?"]);
+  });
+
+  it("counts each banner it shows and gives the sponsors their turns", () => {
+    const sponsors = ["acme", "bolt"].map((id) => ({
+      id,
+      logoUrl: `/media/${id}`,
+      video: false,
+    }));
+    const player = mount([], true, breaks({ sponsors }));
+
+    watch(player, 3);
+
+    expect(player.onBreakShown.mock.calls.map(([id]) => id)).toEqual(["acme", "bolt", "acme"]);
+  });
+
+  it("shows a campaign at its own minutes among the rest", () => {
+    const player = mount([], true, breaks({ ads: [ad("vote", 45)] }));
+
+    expect(watch(player, 6)).toEqual(["vote", "weather", "weather", "vote", "weather", "weather"]);
+    expect(player.onAdShown.mock.calls.map(([id]) => id)).toEqual(["vote", "vote"]);
+  });
+
+  it("waits on the logo between the showings of a campaign that is all there is", () => {
+    const player = mount([], true, breaks({ weather: null, ads: [ad("vote", 45)] }));
+
+    expect(watch(player, 5)).toEqual(["vote", "logo", "logo", "vote", "logo"]);
+  });
+
+  it("shows the breaks while offline with only web pages to play", () => {
+    const player = mount([web("site")], false, breaks());
+
+    expect(now(player)).toBe("weather");
+  });
+
+  it("lets a web page that went offline finish its turn first", () => {
+    const player = mount([web("site", 5)], true, breaks());
+
+    player.update([web("site", 5)], false);
 
     expect(player.card()).toBeNull();
-    expect(player.idle()).toBe(true);
+    advance(5_000);
+    expect(player.card()).not.toBeNull();
+  });
+
+  it("goes back to the content once there is some, and waits its minutes for a break", () => {
+    const player = mount([], true, breaks({ seconds: 15 }));
+    player.update([image("a", 10)]);
+    expect(player.card()).not.toBeNull();
+
+    advance(15_000);
+
+    expect(player.src()).toBe("/media/a");
+    fireEvent.load(player.img()!);
+    advance(10_000);
+    expect(player.card()).toBeNull();
+  });
+
+  it("shows the logo with no breaks at all", () => {
+    const player = mount([], true, null);
+
+    expect(watch(player, 2)).toEqual(["logo", "logo"]);
   });
 });
 

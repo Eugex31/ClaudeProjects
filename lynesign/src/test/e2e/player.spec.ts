@@ -16,6 +16,7 @@ import {
   seedImagePlaylist,
   startAgent,
 } from "../helpers/player";
+import { clearTrivia, question } from "../helpers/trivia";
 
 /**
  * The player, end to end: the built program (`player/dist/agent.mjs`, produced
@@ -87,6 +88,12 @@ test("a player pairs, plays through an outage and reports back", async ({ page, 
       )
       .toBe("playlist");
 
+    // --- The playlist is emptied: the breaks carry on by themselves -------
+    await question();
+    const { playlistId } = await prisma.screen.findUniqueOrThrow({ where: { id: screenId } });
+    await prisma.playlistItem.deleteMany({ where: { playlistId: playlistId! } });
+    await expect(page.getByTestId("trivia-card")).toBeVisible({ timeout: 30_000 });
+
     // --- The device token is revoked --------------------------------------
     await prisma.screen.update({ where: { id: screenId }, data: { deviceTokenHash: null } });
     await expect(page.getByLabel("Server address")).toBeVisible({ timeout: 20_000 });
@@ -94,6 +101,7 @@ test("a player pairs, plays through an outage and reports back", async ({ page, 
   } finally {
     await agent.stop();
     await proxy.close();
+    await clearTrivia();
     await rm(dataDir, { recursive: true, force: true });
   }
 });

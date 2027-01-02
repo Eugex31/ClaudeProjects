@@ -68,8 +68,8 @@ describe("GET /api/player/sync -- network campaigns", () => {
     expect((await sync(token)).network).toBeNull();
   });
 
-  it("sends none to an idle screen or a suspended customer", async () => {
-    await networkCampaign();
+  it("sends them to a screen with nothing to play, but never to a suspended customer", async () => {
+    const vote = await networkCampaign();
     const { org, screen, token } = await makeScreen();
 
     await prisma.organization.update({
@@ -80,6 +80,6 @@ describe("GET /api/player/sync -- network campaigns", () => {
 
     await prisma.organization.update({ where: { id: org.id }, data: { suspendedAt: null } });
     await prisma.screen.update({ where: { id: screen.id }, data: { playlistId: null } });
-    expect((await sync(token)).network).toBeNull();
+    expect((await sync(token)).network.ads).toMatchObject([{ id: vote.id }]);
   });
 });
